@@ -39,7 +39,7 @@ export default function Me() {
     try { await repo.wipe(); await dropPasses(() => true).catch(() => {}); toast('已刪除'); if (!cloud) await reload(); } catch (e: any) { toast(e.message, 'bad'); }
   }
   return (
-    <Screen>
+    <Screen clear>
       <H1 style={{ marginTop: ins.top }}>我的</H1><Gap />
       <Card><Field label="怎麼稱呼你" value={name} onChangeText={setName} maxLength={40} placeholder={tr('暱稱')} /><Btn kind="soft" title="儲存" disabled={name.trim() === profile.display_name} onPress={() => run(() => repo.saveProfile({ ...profile, display_name: name.trim() }), '已儲存')} /></Card>
       <Card><H2 style={{ marginBottom: 10 }}>語言 Language</H2><Chips label="語言" items={LANGS} value={lang} onChange={(l) => { setLang(l); reload(); }} /><M style={{ marginTop: -6 }}>介面、提醒、地名和 AI 的回答都會一起換。你自己輸入的內容不會改變。</M></Card>

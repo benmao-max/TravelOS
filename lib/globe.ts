@@ -10,7 +10,7 @@ import { km } from './timeline.ts';
 export type View = { lat: number; lng: number; k: number }; // k = 地球半徑(像素)
 export type LL = { lat: number; lng: number };
 export type Town = { name: string; lat: number; lng: number; a: string; r: number };
-type Ring = { v: Float32Array; cx: number; cy: number; cz: number; cos: number };
+export type Ring = { v: Float32Array; cx: number; cy: number; cz: number; cos: number };
 export type Country = { a: string; name: string; low: Ring[]; readonly high: Ring[] };
 const R = Math.PI / 180;
 
@@ -28,6 +28,18 @@ export function countries(): Country[] {
 }
 export const nameOf = (a: string) => countries().find((c) => c.a === a)?.name ?? '';
 let list: Town[] | null = null;
+let rough: (Ring & { a: string })[] | null = null;
+/** 背景自轉用的簡化輪廓:小島不畫、彎曲處只留看得出差別的點(半徑 240 像素時誤差不到 1.5 像素),一直轉也不耗電 */
+export function farRings(): (Ring & { a: string })[] {
+  return (rough ??= countries().flatMap((c) => c.low.map((r) => ({ ...r, a: c.a }))).filter((r) => r.cos < 0.9999).map((r) => {
+    const v = r.v, n = v.length / 3, keep = new Uint8Array(n); if (n < 6) return r; keep[0] = keep[n - 1] = 1; let mid = 0, md = -1;
+    for (let i = 1; i < n - 1; i++) { const d = Math.hypot(v[i * 3] - v[0], v[i * 3 + 1] - v[1], v[i * 3 + 2] - v[2]); if (d > md) { md = d; mid = i; } } keep[mid] = 1; // 頭尾相接,先切成兩段
+    const cut = (a: number, b: number) => { const dx = v[b * 3] - v[a * 3], dy = v[b * 3 + 1] - v[a * 3 + 1], dz = v[b * 3 + 2] - v[a * 3 + 2], l = dx * dx + dy * dy + dz * dz || 1e-12; let k = -1, m = 0.006;
+      for (let i = a + 1; i < b; i++) { const x = v[i * 3] - v[a * 3], y = v[i * 3 + 1] - v[a * 3 + 1], z = v[i * 3 + 2] - v[a * 3 + 2], t = Math.max(0, Math.min(1, (x * dx + y * dy + z * dz) / l)), d = Math.hypot(x - t * dx, y - t * dy, z - t * dz); if (d > m) { m = d; k = i; } }
+      if (k > 0) { keep[k] = 1; cut(a, k); cut(k, b); } };
+    cut(0, mid); cut(mid, n - 1); const out: number[] = []; for (let i = 0; i < n; i++) if (keep[i]) out.push(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); return { ...r, v: Float32Array.from(out) };
+  }));
+}
 export function towns(): Town[] {
   return (list ??= Object.entries(CITY as Record<string, string>).flatMap(([a, s]) => s.split(';').map((t) => { const [name, la, ln, r] = t.split(','); return { name, lat: Number(la) / 100, lng: Number(ln) / 100, a, r: Number(r) }; })));
 }

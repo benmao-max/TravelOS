@@ -16,7 +16,7 @@ export default function Trips() {
   const { bundles, run } = useStore(), [busy, guard] = useBusy(), router = useRouter(), ins = useSafeAreaInsets();
   const past = bundles.filter((b) => (daysUntil(b.trip.return_date ?? b.trip.depart_date) ?? 0) < 0), now = bundles.filter((b) => !past.includes(b));
   return (
-    <Screen>
+    <Screen clear>
       <H1 style={{ marginTop: ins.top }}>我的旅程</H1><Gap />
       <TripCalendar bundles={bundles} onOpen={(b) => router.push(`/trip/${b.trip.id}`)} />
       {now.map((b) => <TripCover key={b.trip.id} b={b} />)}

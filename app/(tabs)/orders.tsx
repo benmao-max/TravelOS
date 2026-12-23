@@ -15,7 +15,7 @@ export default function Orders() {
   const rows = bundles.flatMap((b) => b.bookings.map((x) => ({ x, t: b.trip.title }))).sort((p, q) => (p.x.start_local ?? '9').localeCompare(q.x.start_local ?? '9'))
     .filter(({ x }) => f === 'all' || (f === 'pay' ? x.status === 'pending_payment' : x.status !== 'cancelled' && (!x.start_local || (x.end_local ?? x.start_local).slice(0, 10) >= todayStr())));
   return (
-    <Screen>
+    <Screen clear>
       <H1 style={{ marginTop: ins.top }}>訂單</H1><Gap />
       <Chips label="篩選訂單" items={F} value={f} onChange={setF} />
       {rows.map(({ x, t }) => <BookingCard key={x.id} x={x} trip={t} />)}

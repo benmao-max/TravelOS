@@ -1,12 +1,19 @@
+// 探索:地球在這一頁是實體,可以轉、點國家、用圖釘選地點後「出發」。點上面的類別,清單會蓋上來。
 import { tr, tx } from '@/lib/i18n.ts';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { BackHandler, Platform, View } from 'react-native';
+import { useIsFocused, useLocalSearchParams, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Heart from 'lucide-react-native/icons/heart';
+import World from 'lucide-react-native/icons/earth';
 import Ext from 'lucide-react-native/icons/external-link';
 import { CITIES, findCity, placesOf, type Place } from '@/data/places.ts';
 import { canEdit, canOrder } from '@core/types.ts';
+import { GlobeFront, headOf, useCover, useSpot } from '@/lib/GlobeView';
+import type { Spot } from '@/lib/globe.ts';
+import { useTour } from '@/lib/demo/DemoBar';
+import { demoOn } from '@/lib/demo/state.ts';
+import { useBusy } from '@/lib/useDirty';
 import { linksFor, mapSearch, type Cat } from '@/lib/links';
 import { newId, saveBlock } from '@/lib/canvasOps';
 import { repo } from '@/lib/repo';
@@ -16,18 +23,30 @@ import { B, Btn, Card, Chips, Empty, Field, Gap, H1, H2, IconBtn, LinkBtn, M, Ro
 
 const CATS: [Cat, string][] = [['place', '景點'], ['flight', '機票'], ['hotel', '住宿'], ['train', '車票'], ['restaurant', '餐廳'], ['ticket', '票券']];
 export default function Explore() {
-  const c = useC(), ins = useSafeAreaInsets(), router = useRouter(), p = useLocalSearchParams<{ cat?: string }>(), { active, favorites, run, bundles: all } = useStore();
+  const c = useC(), ins = useSafeAreaInsets(), router = useRouter(), p = useLocalSearchParams<{ cat?: string; at?: string }>(), { active, favorites, run, bundles: all } = useStore();
   const [cat, setCat] = useState<Cat>('place'), [city, setCity] = useState<string | null>(null), [q, setQ] = useState(''), [fav, setFav] = useState(false), [add, setAdd] = useState<Place | null>(null);
-  useEffect(() => { if (CATS.some(([k]) => k === p.cat)) setCat(p.cat as Cat); }, [p.cat]);
-  const pick = (k: Cat) => { setCat(k); router.setParams({ cat: k }); };
+  const [open, setOpen] = useState(false), focused = useIsFocused(), spot = useSpot(), tour = useTour(), [busy, guard] = useBusy();
+  const seg = useSegments() as string[], left = seg[0] === '(tabs)' && seg[1] !== 'explore'; useCover(open);
+  useEffect(() => { if (left) setOpen(false); }, [left]); // 換到別的分頁再回來,先看到地球
+  useEffect(() => { if (p.at && CATS.some(([k]) => k === p.cat)) { setCat(p.cat as Cat); setOpen(true); } }, [p.cat, p.at]); // 從首頁的捷徑進來:直接打開清單
+  useEffect(() => { if (!open || !focused || Platform.OS !== 'android') return; const h = BackHandler.addEventListener('hardwareBackPress', () => { setOpen(false); return true; }); return () => h.remove(); }, [open, focused]);
+  const at = spot && findCity(spot.name)?.name; useEffect(() => { if (at) setCity(at); }, [at]); // 圖釘停在有內建景點的城市,清單就先列那裡
+  const depart = (s: Spot) => guard(async () => {
+    let id = ''; const d = s.name; if (demoOn()) await tour.leave(); // 在示範裡從地球出發:結束示範,排自己的
+    if (await run(async () => { id = (await repo.createTrip({ title: `${d}之旅`, destination: d, depart_date: null, return_date: null, travelers: 2, budget: null, mode: 'self', pace: 'normal', needs: [], styles: [], lat: Math.round(s.lat * 1e4) / 1e4, lng: Math.round(s.lng * 1e4) / 1e4, country: s.a })).id; })) router.push({ pathname: '/trip/canvas', params: { id, fresh: '1' } });
+  });
   const here = city ?? findCity(active?.trip.destination)?.name ?? (active ? null : '東京');
   const dest = active?.trip.destination ?? here ?? '';
   const kw = q.trim().toLowerCase();
   const list = (here ? placesOf(here) : []).filter((x) => (!fav || favorites.includes(x.id)) && (!kw || [x.name, x.area, x.blurb, ...x.tags].flatMap((s) => [s, tr(s)]).join().toLowerCase().includes(kw)));
   return (
-    <Screen>
-      <H1 style={{ marginTop: ins.top }}>探索</H1><Gap />
-      <Chips scroll label="類別" items={CATS} value={cat} onChange={pick} />
+    <View style={{ flex: 1 }}>
+      {!open && <GlobeFront onDepart={depart} busy={busy} />}
+      <View pointerEvents="box-none" style={{ height: headOf(ins.top), paddingTop: ins.top + 16, paddingHorizontal: 16, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', height: 40, marginBottom: 8 }}><View pointerEvents="none" style={{ flex: 1 }}><H1>探索</H1></View>{open && <IconBtn round icon={World} label="收起清單，回到地球" color={c.ink} onPress={() => setOpen(false)} />}</View>
+        <Chips scroll label="類別" items={CATS} value={open ? cat : ''} onChange={(k) => { setCat(k as Cat); setOpen(true); }} />
+      </View>
+      {open && <View style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' }}><Screen>
       {cat === 'place' ? <>
         <Chips scroll label="城市" items={CITIES.map((x) => [x.name, x.name] as const)} value={here ?? ''} onChange={setCity} />
         <Field label="搜尋景點" value={q} onChangeText={setQ} placeholder={tr('名稱、區域或類型，例如：美食')} />
@@ -54,8 +73,9 @@ export default function Explore() {
         <Btn title="我訂好了，記錄訂單" onPress={() => { const own = active && canOrder(active) ? active : all.find(canOrder); if (own) router.push({ pathname: '/booking/form', params: { trip: own.trip.id, type: cat } }); else router.push('/trip/form'); }} />
         <Gap /><M>連結由外部平台提供，價格與規定以各平台為準。TravelOS 不經手付款。</M>
       </>}
+      </Screen></View>}
       {add && <AddSheet place={add} onClose={() => setAdd(null)} />}
-    </Screen>
+    </View>
   );
 }
 function AddSheet({ place, onClose }: { place: Place; onClose: () => void }) {

@@ -1863,7 +1863,6 @@
 "邀請碼（{0}）": "Invite code ({0})",
 "還沒加入的人就不能再用。已經加入的旅伴不受影響。": "People who haven't joined can no longer use them. Companions already in are not affected.",
 "還沒打開過": "Not opened yet",
-"還沒決定去哪，就轉一轉地球，點一個國家看看。": "Not sure where to go? Spin the globe and tap a country.",
 "重新排了整份行程": "Re-planned the whole trip",
 "開始規劃我的旅程": "Plan my own trip",
 "集合點名": "Meet-up roll call",
@@ -1883,5 +1882,8 @@
 "示範旅途裡的變更不會保留，請先按上方的 ✕ 結束示範": "Changes in the demo are not kept. Tap ✕ at the top to end it first",
 "要排自己的旅程嗎？": "Ready to plan your own trip?",
 "示範旅途裡的變更不會保留。先結束示範，就能開始排你自己的。": "Nothing in the demo is kept. End it first, then start your own.",
-"結束示範，開始規劃": "End demo and start planning"
+"結束示範，開始規劃": "End demo and start planning",
+"收起清單，回到地球": "Close the list and return to the globe",
+"還沒決定去哪，就點這裡轉一轉地球，選一個國家看看。": "Not sure where to go? Tap here, spin the globe and pick a country.",
+"地球": "Globe"
 }

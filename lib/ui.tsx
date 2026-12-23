@@ -46,7 +46,7 @@ export function TopBar({ title, onBack, right }: { title: string; onBack?: () =>
     <Text role="heading" numberOfLines={1} style={{ flex: 1, fontSize: 19, fontWeight: '700', color: c.ink }}>{title}</Text>{right}
   </View></View>;
 }
-export function Screen({ children, title, back = true, pad = true, footer, right, dirty, over }: { dirty?: boolean; /** 蓋在整個畫面上的東西(第一次使用的提示) */ over?: ReactNode; children: ReactNode; title?: string; back?: boolean; pad?: boolean; footer?: ReactNode; right?: ReactNode }) {
+export function Screen({ children, title, back = true, pad = true, footer, right, dirty, over, clear }: { dirty?: boolean; /** 不畫底色,看得到後面的地球(分頁用) */ clear?: boolean; /** 蓋在整個畫面上的東西(第一次使用的提示) */ over?: ReactNode; children: ReactNode; title?: string; back?: boolean; pad?: boolean; footer?: ReactNode; right?: ReactNode }) {
   const c = useC(), ins = useSafeAreaInsets(), router = useRouter();
   const { ask } = useContext(ApiCtx), focused = useIsFocused();
   const sc = useRef<ComponentRef<typeof ScrollView>>(null), off = useRef(0), [locked, setLocked] = useState(false);
@@ -64,7 +64,7 @@ export function Screen({ children, title, back = true, pad = true, footer, right
     return () => h.remove();
   });
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={KB}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: clear ? 'transparent' : c.bg }} behavior={KB}>
       {title !== undefined && <TopBar title={title} onBack={back ? goBack : undefined} right={right} />}
       <ScrollView ref={sc} onContentSizeChange={(_w, h) => { dim.current.content = h; }} onLayout={(e) => { dim.current.view = e.nativeEvent.layout.height; }} scrollEnabled={!locked} scrollEventThrottle={16} onScroll={(e) => { off.current = e.nativeEvent.contentOffset.y; }} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={[st.wide, { paddingBottom: footer ? 24 : 40 + ins.bottom }, pad && { padding: 16 }]}><ScrollCtx.Provider value={scroll}>{children}</ScrollCtx.Provider></ScrollView>
       {footer && <View style={{ backgroundColor: c.bg, paddingBottom: Math.max(ins.bottom, 12), paddingTop: 12 }}><View style={[st.wide, { paddingHorizontal: 16 }]}>{footer}</View></View>}{over}

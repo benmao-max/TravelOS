@@ -116,7 +116,9 @@ npx supabase secrets set GOOGLE_MAPS_SERVER_KEY=<金鑰> MAPS_DAILY_LIMIT=200 MA
 
 | 想改什麼 | 檔案 |
 |---|---|
-| 首頁的地球:轉動、點選、圖釘 | `lib/GlobeView.tsx`、計算在 `lib/globe.ts` |
+| 背景的地球(大小、位置、每頁多淡、轉多快) | `lib/GlobeView.tsx` 的 `GlobeHost`、`SHOW` |
+| 地球的全彩配色、每個國家屬於哪一種顏色 | `lib/hue.ts`;動畫多長在 `lib/GlobeView.tsx` 的 `BLOOM`、`FADE` |
+| 「探索」的地球:轉動、點選、圖釘、出發 | `lib/GlobeView.tsx` 的 `GlobeFront`、`app/(tabs)/explore.tsx`、計算在 `lib/globe.ts` |
 | 旅行模式的主畫面 | `app/trip/live.tsx`、每天的步驟在 `lib/journey.ts` |
 | 航班、導航、餐廳、飯店、景點畫面 | `lib/live/` 裡的 `FlightView`、`NavView`、`FoodView`、`HotelView`、`StopView` |
 | 即時翻譯與給店員看的卡片 | `lib/live/Translate.tsx`、不用網路的常用句在 `lib/locale.ts` |
