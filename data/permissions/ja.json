@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "地図に現在地を表示し、ナビ中は移動に合わせて追従します。",
+    "NSCameraUsageDescription": "メニュー・看板・チケットを撮影し、翻訳やチケットケースへの保存に使います。",
+    "NSPhotoLibraryUsageDescription": "メニュー・看板・チケットの写真を選び、翻訳やチケットケースへの保存に使います。"
+  }
+}

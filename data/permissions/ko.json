@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "지도에 현재 위치를 표시하고 길 안내 중에 따라 움직여요.",
+    "NSCameraUsageDescription": "메뉴, 간판, 티켓을 찍어 번역하거나 티켓 지갑에 넣는 데 써요.",
+    "NSPhotoLibraryUsageDescription": "메뉴, 간판, 티켓 사진을 골라 번역하거나 티켓 지갑에 넣는 데 써요."
+  }
+}

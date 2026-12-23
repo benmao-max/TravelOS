@@ -1,0 +1,11 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "types": ["react", "node"],
+    "paths": { "@/*": ["./*"], "@core/*": ["./supabase/functions/_shared/*"] }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", "dist", "supabase/functions/ai", "supabase/functions/delete-account", "supabase/functions/flight", "supabase/functions/travel", "supabase/functions/_shared/server.ts"]
+}

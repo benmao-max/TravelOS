@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "Shows where you are on the map and follows you while navigating.",
+    "NSCameraUsageDescription": "Take a photo of a menu, sign or ticket to translate it or add it to Passes.",
+    "NSPhotoLibraryUsageDescription": "Choose a photo of a menu, sign or ticket to translate it or add it to Passes."
+  }
+}

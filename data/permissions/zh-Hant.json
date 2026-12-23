@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "在地圖上標出你現在的位置，並在導航時跟著你移動。",
+    "NSCameraUsageDescription": "拍菜單、招牌、告示或登機證，用來翻譯或放進票卡夾。",
+    "NSPhotoLibraryUsageDescription": "選一張菜單、招牌或票券的照片，用來翻譯或放進票卡夾。"
+  }
+}

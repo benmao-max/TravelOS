@@ -1,0 +1,10 @@
+project_id = "travelos"
+# 函式內部會自行向 Supabase Auth 驗證使用者(getUser),所以關閉閘道層檢查,新舊兩種金鑰都能用。
+[functions.ai]
+verify_jwt = false
+[functions.delete-account]
+verify_jwt = false
+[functions.flight]
+verify_jwt = false
+[functions.travel]
+verify_jwt = false
