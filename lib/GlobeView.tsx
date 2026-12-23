@@ -2,7 +2,7 @@
 // GlobeFront 放在「探索」裡,接手勢、放大、圖釘與「出發」。同一顆地球,換頁不會重畫或跳動。
 import { Text } from './Txt';
 import { tr, tx, canonHits, comma, landName, townIn } from './i18n.ts';
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Easing, PanResponder, Platform, Pressable, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import Search from 'lucide-react-native/icons/search';
 import World from 'lucide-react-native/icons/earth';
 import Go from 'lucide-react-native/icons/arrow-right';
 import { arcPath, between, countries, countryAt, dragBy, farRings, findSpots, fitZoom, flyAt, gridPath, mainTown, nearestTown, pathOf, project, spotAt, towns, unproject, wrap, type LL, type Ring, type Spot, type View as V } from './globe.ts';
+import { hitMark, markOf, markSize, seen, type Mark } from './landmarks.ts';
 import { buzz } from './haptics';
 import { LANDS, landOf, mix, part } from './hue.ts';
 import { B, Btn, IconBtn, M, Sheet, useC } from './ui';
@@ -18,7 +19,7 @@ import { B, Btn, IconBtn, M, Sheet, useC } from './ui';
 const SEA = '#E8EBE8', LAND = '#A9B4AC', EDGE = '#F6F8F6';
 export type Arc = { from: LL; to: LL; at: number; pos?: LL | null };
 /** 畫出某個視角的地球。moving 時省略文字與細節 */
-export function GlobeArt({ v, w, h, pick, labels, arc, base, far, edge = [0, 0], hue = 0 }: { /** 0 是白灰,1 是全彩 */ hue?: number; v: V; w: number; h: number; pick?: string | null; labels?: boolean; arc?: Arc | null; base: number; /** 背景自轉:用簡化的輪廓 */ far?: boolean; /** 上下被其他東西蓋住的高度,地名不放在那裡 */ edge?: [number, number] }) {
+export function GlobeArt({ v, w, h, pick, labels, arc, base, far, edge = [0, 0], hue = 0, sights, pinned, floor = Infinity }: { /** 地標不畫到這個高度以下(導覽列後面) */ floor?: number; /** 主要城市的地標 */ sights?: boolean; /** 正中央有圖釘,那裡的地標先收起來(卡片上會畫) */ pinned?: boolean; /** 0 是白灰,1 是全彩 */ hue?: number; v: V; w: number; h: number; pick?: string | null; labels?: boolean; arc?: Arc | null; base: number; /** 背景自轉:用簡化的輪廓 */ far?: boolean; /** 上下被其他東西蓋住的高度,地名不放在那裡 */ edge?: [number, number] }) {
   const c = useC(), fine = v.k > base * 2.4, whole = v.k < Math.hypot(w, h) / 2 + 40;
   const color = hue > 0, id = useId().replace(/[^\w-]/g, ''), sea = part(hue, 0, 0.55), end = part(hue, 0.45, 1); // 同一頁可能有兩顆地球,漸層的名字不能一樣
   const land = useMemo(() => {
@@ -26,12 +27,19 @@ export function GlobeArt({ v, w, h, pick, labels, arc, base, far, edge = [0, 0],
     if (far) for (const x of farRings()) sets[color ? landOf(x.a) : 0].push(x); else for (const n of countries()) if (n.a !== pick) put(n.a, fine ? n.high : n.low);
     return { rest: sets.map((l) => pathOf(l, v, w, h)), on: pick && !far ? pathOf(countries().find((n) => n.a === pick)?.high ?? [], v, w, h) : '' };
   }, [v.lat, v.lng, v.k, w, h, pick, fine, far, color]);
+  // 地標與城市名。名字會撞在一起時,留給清單裡排前面的城市
+  const s = markSize(v.k), spots = useMemo(() => {
+    if (!sights) return []; const l = seen(v, w, h).filter((q) => !(pinned && Math.hypot(q.x - w / 2, q.y - h / 2) < 26)).map((q) => ({ ...q, a: Math.min(q.a, (floor + 24 - q.y) / 24), t: townIn(q.m.name, q.m.a), name: false })).filter((q) => q.a > 0.02);
+    const half = (t: string) => (t.length * (/[a-z]/i.test(t) ? 5.6 : 11)) / 2 + 2, kept: typeof l = [];
+    for (const q of [...l].sort((x, y) => x.m.from - y.m.from)) { if (q.a < 0.55 || q.y + 12 > floor || q.x - half(q.t) < 0 || q.x + half(q.t) > w || kept.some((o) => Math.abs(o.x - q.x) < half(o.t) + half(q.t) && Math.abs(o.y - q.y) < 13) || l.some((o) => o !== q && q.y + 13 > o.y - 30 * s && q.y + 2 < o.y && Math.abs(o.x - q.x) < half(q.t) + 9 * s)) continue; q.name = true; kept.push(q); }
+    return l;
+  }, [sights, pinned, floor, v.lat, v.lng, v.k, w, h]);
   const names = useMemo(() => {
-    if (!labels) return []; const p = project(v, w, h), out: { x: number; y: number; t: string }[] = [], put = (x: number, y: number, t: string, half: number) => { if (x < 8 + half || y < 26 + edge[0] || x > w - 8 - half || y > h - 6 - edge[1] || Math.abs(x - w / 2) < half + 22 && y > h / 2 - 56 && y < h / 2 + 30 || out.some((o) => Math.abs(o.x - x) < half + o.t.length * (/[a-z]/i.test(o.t) ? 4 : 7) + 6 && Math.abs(o.y - y) < 24)) return; out.push({ x, y, t }); };
+    if (!labels) return []; const p = project(v, w, h), out: { x: number; y: number; t: string }[] = [], put = (x: number, y: number, t: string, half: number) => { if (x < 8 + half || y < 26 + edge[0] || x > w - 8 - half || y > h - 6 - edge[1] || Math.abs(x - w / 2) < half + 22 && y > h / 2 - 56 && y < h / 2 + 30 || spots.some((o) => Math.abs(o.x - x) < half + 16 * s && y > o.y - 42 * s && y - 22 < o.y + 14) || out.some((o) => Math.abs(o.x - x) < half + o.t.length * (/[a-z]/i.test(o.t) ? 4 : 7) + 6 && Math.abs(o.y - y) < 24)) return; out.push({ x, y, t }); };
     const deg = v.k * 0.01745; // 每一度幾個像素
-    for (const t of towns()) { if (out.length > 13) break; if (t.r > (deg > 90 ? 9 : deg > 45 ? 7 : deg > 22 ? 5 : deg > 9 ? 3 : 0) || Math.abs(t.lat - v.lat) * deg > h) continue; const q = p(t.lat, t.lng); if (q.z > 0.2) { const n = townIn(t.name, t.a); put(q.x, q.y, n, n.length * (/[a-z\u3130-\u318f\uac00-\ud7a3]/i.test(n) ? (/[a-z]/i.test(n) ? 4 : 6.5) : 7)); }; }
+    for (const t of towns()) { if (out.length > 13) break; if (t.r > (deg > 90 ? 9 : deg > 45 ? 7 : deg > 22 ? 5 : deg > 9 ? 3 : 0) || Math.abs(t.lat - v.lat) * deg > h || spots.some((o) => o.m.name === t.name && o.m.a === t.a)) continue; const q = p(t.lat, t.lng); if (q.z > 0.2) { const n = townIn(t.name, t.a); put(q.x, q.y, n, n.length * (/[a-z\u3130-\u318f\uac00-\ud7a3]/i.test(n) ? (/[a-z]/i.test(n) ? 4 : 6.5) : 7)); }; }
     return out;
-  }, [labels, v.lat, v.lng, v.k, w, h, edge[0], edge[1]]);
+  }, [labels, spots, v.lat, v.lng, v.k, w, h, edge[0], edge[1]]);
   const plane = arc ? (() => { const p = project(v, w, h), a = arc.pos ?? between(arc.from, arc.to, arc.at), b = between(arc.from, arc.to, Math.min(1, arc.at + 0.02)), z = between(arc.from, arc.to, Math.max(0, arc.at - 0.02)), q = p(a.lat, a.lng), e = p(b.lat, b.lng), s = p(z.lat, z.lng); return { ...q, deg: (Math.atan2(e.y - s.y, e.x - s.x) * 180) / Math.PI }; })() : null;
   const ends = arc ? [arc.from, arc.to].map((x) => project(v, w, h)(x.lat, x.lng)) : [];
   return (
@@ -47,11 +55,16 @@ export function GlobeArt({ v, w, h, pick, labels, arc, base, far, edge = [0, 0],
       {arc && <><Path d={arcPath(arc.from, arc.to, v, w, h)} stroke={c.ink} strokeOpacity={0.45} strokeWidth={2} strokeDasharray="3 6" fill="none" /><Path d={arcPath(arc.from, arc.to, v, w, h, 0, arc.at)} stroke={c.fill} strokeWidth={3} strokeLinecap="round" fill="none" />
         {ends.map((q, i) => q.z > 0 && <Circle key={i} cx={q.x} cy={q.y} r={5} fill="#FFFFFF" stroke={c.fill} strokeWidth={2.5} />)}
         {plane && plane.z > 0 && <G transform={`translate(${plane.x} ${plane.y}) rotate(${plane.deg})`}><Circle r={15} fill={c.accentFill} /><Path d="M11 0C11 -1.3 9.6 -2 8 -2H3L-2.500 -9H-5L-2.300 -2H-6.500L-8.500 -4.500H-10.300L-9 0L-10.300 4.500H-8.500L-6.500 2H-2.300L-5 9H-2.500L3 2H8C9.600 2 11 1.300 11 0Z" fill={c.onAccent} /></G>}</>}
+      {spots.map((q) => <G key={q.m.name} transform={`translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${whole ? (((q.x - w / 2) / v.k) * 22).toFixed(1) : 0}) scale(${(s * (0.75 + 0.25 * q.a)).toFixed(3)})`} opacity={q.a}>{end < 1 && <Sight m={q.m} />}{end > 0 && <G opacity={end}><Sight m={q.m} color /></G>}</G>)}
+      {spots.map((q) => q.name && <G key={q.m.name} opacity={q.a}>{!whole && <SvgText x={q.x} y={q.y + 13} fontSize={12} fontWeight="700" stroke={EDGE} strokeWidth={3} fill={c.ink} textAnchor="middle">{q.t}</SvgText>}<SvgText x={q.x} y={q.y + (whole ? 11 : 13)} fontSize={whole ? 11 : 12} fontWeight="700" fill={c.ink} textAnchor="middle">{q.t}</SvgText></G>)}
       {names.map((n) => { const on = pick && land.on; return <G key={n.t + n.x}><Circle cx={n.x} cy={n.y} r={2.5} fill={c.ink} stroke={EDGE} strokeWidth={1} /><SvgText x={n.x} y={n.y - 8} fontSize={13} fontWeight="700" fill={c.ink} stroke={EDGE} strokeWidth={on ? 4 : 3} textAnchor="middle">{n.t}</SvgText><SvgText x={n.x} y={n.y - 8} fontSize={13} fontWeight="700" fill={c.ink} textAnchor="middle">{n.t}</SvgText></G>; })}
     </Svg>
   );
 }
 
+const GREY = ['#FFFFFF', '#D5DBD6', '#8A968D'];
+/** 一個地標。轉動時只有外層的位置在變,裡面不用重畫 */
+const Sight = memo(function Sight({ m, color }: { m: Mark; color?: boolean }) { return <><Path d={m.all} fill="none" stroke={color ? '#FFFFFF' : '#6F7B73'} strokeWidth={color ? 3 : 1.6} strokeLinejoin="round" />{m.parts.map(([d, f, t], i) => <Path key={i} d={d} fill={color ? f : GREY[t]} />)}</>; });
 const BLOOM = 1900, FADE = 500; // 變成全彩、變回白灰各花多久(毫秒)
 const HOME: LL = { lat: 18, lng: 125 }, FOOT = 76; // FOOT:地球下方留給提示或「出發」的高度
 export const TAB_H = 74;
@@ -67,6 +80,7 @@ export const headOf = (top: number) => top + 118;
 
 /** 五個分頁共用的地球。tab 是現在這一頁;離開分頁(例如打開旅程)時是 null,地球停住省電 */
 export function GlobeHost({ tab, children }: { tab: Tab | null; children: ReactNode }) {
+  const here = useRef<Tab>('index'); if (tab) here.current = tab;
   const ins = useSafeAreaInsets(), [size, setSize] = useState({ w: 0, h: 0 }), live = tab === 'explore', { w, h: tall } = size;
   // 「探索」的地球放在標題與底部卡片中間;畫布上下對稱,放大後才蓋得滿整個畫面
   const scene = tall - TAB_H - Math.max(ins.bottom, 10), head = headOf(ins.top), cy = (head + scene - FOOT) / 2, half = Math.max(cy, tall - cy), top = cy - half, h = half * 2, free = Math.max(120, scene - FOOT - head);
@@ -119,6 +133,7 @@ export function GlobeHost({ tab, children }: { tab: Tab | null; children: ReactN
 
   const tapRef = useRef((_x: number, _y: number) => {}); tapRef.current = (x, y) => {
     const v = cur.current, p = unproject(v, w, h, x, y - top); if (!p) return settle();
+    const m = hitMark(v, w, h, x, y - top); if (m) return zoomed ? fly({ lat: m.lat, lng: m.lng, k: v.k }) : goTo(m.a, m); // 點到地標:圖釘落在那個城市
     if (zoomed) return fly({ ...p, k: v.k }); // 已經放大:點哪裡,圖釘就到哪裡
     const n = countryAt(p.lat, p.lng), by = nearestTown(p, null, (26 / v.k) * 6371), a = n && n.a !== 'AQ' ? n.a : by?.t.a ?? null; if (!a) return settle();
     goTo(a, mainTown(a, p));
@@ -149,13 +164,13 @@ export function GlobeHost({ tab, children }: { tab: Tab | null; children: ReactN
   const hand = useMemo<Hand>(() => ({ pan: pan.panHandlers, wheel, zoomed, rest, spot, still, ready: w > 0, cy, head, lift, whole, goTo, cover }), [zoomed, rest, spot, still, w, cy, head]);
   return <View style={{ flex: 1, overflow: 'hidden' }} onLayout={(e) => { const { width, height } = e.nativeEvent.layout; if (height > 60) setSize({ w: width, h: height }); }}>
     {w > 0 && <Animated.View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ position: 'absolute', left: 0, top, width: w, height: h, opacity: show, transform: [{ translateY: sink.interpolate({ inputRange: [0, 1], outputRange: [0, drop] }) }] }}>
-      <Painter cur={cur} hue={hue} paint={paint} w={w} h={h} pick={pick} labels={live && zoomed && rest} base={base} far={!live} top={head - top} foot={h + top - scene + FOOT} />
+      <Painter cur={cur} hue={hue} paint={paint} w={w} h={h} pick={pick} labels={live && zoomed && rest} base={base} far={!live} sights={here.current === 'index' || here.current === 'explore'} pinned={live && zoomed} floor={scene - top - (live ? 0 : drop) - 2} top={head - top} foot={h + top - scene + FOOT} />
     </Animated.View>}
     <HandCtx.Provider value={hand}>{children}</HandCtx.Provider>
   </View>;
 }
 /** 只有這一塊會跟著每一格重畫,分頁內容不受影響 */
-function Painter({ cur, hue, paint, top, foot, ...o }: { cur: RefObject<V>; hue: RefObject<number>; paint: RefObject<() => void>; w: number; h: number; pick: string | null; labels: boolean; base: number; far: boolean; top: number; foot: number }) {
+function Painter({ cur, hue, paint, top, foot, ...o }: { cur: RefObject<V>; hue: RefObject<number>; paint: RefObject<() => void>; w: number; h: number; pick: string | null; labels: boolean; base: number; far: boolean; sights: boolean; pinned: boolean; floor: number; top: number; foot: number }) {
   const [, tick] = useState(0); useEffect(() => { paint.current = () => tick((n) => n + 1); return () => { paint.current = () => {}; }; }, []);
   return <GlobeArt v={cur.current} hue={hue.current} {...o} far={o.far && cur.current.k < o.base * 2.4} edge={[top, foot]} />;
 }
@@ -164,7 +179,7 @@ function Painter({ cur, hue, paint, top, foot, ...o }: { cur: RefObject<V>; hue:
 export function GlobeFront({ onDepart, busy }: { onDepart: (s: Spot) => void; busy?: boolean }) {
   const c = useC(), g = useContext(HandCtx), [find, setFind] = useState(false), zoomed = !!g?.zoomed;
   useEffect(() => { if (!zoomed || Platform.OS !== 'android') return; const h = BackHandler.addEventListener('hardwareBackPress', () => { g!.whole(); return true; }); return () => h.remove(); }, [zoomed]); // Android 返回鍵:先縮回整個地球
-  if (!g?.ready) return null; const { spot, rest, still, cy, head, lift } = g;
+  if (!g?.ready) return null; const { spot, rest, still, cy, head, lift } = g, mark = spot && markOf(spot.name, spot.a);
   return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
     <View {...g.pan} {...(Platform.OS === 'web' ? { onWheel: g.wheel } : null)} accessible role="img" aria-label={tr('地球。拖動可以旋轉，點國家或地區會放大')} style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, Platform.OS === 'web' ? ({ touchAction: 'none', cursor: 'grab', userSelect: 'none' } as object) : null]} />
     {zoomed && <View pointerEvents="none" aria-label={tr('地圖標')} style={{ position: 'absolute', left: 0, right: 0, top: cy - 60, height: 120, alignItems: 'center', justifyContent: 'center' }}>
@@ -178,7 +193,7 @@ export function GlobeFront({ onDepart, busy }: { onDepart: (s: Spot) => void; bu
       </View>
       {!zoomed && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 22, alignItems: 'center' }}><M style={{ backgroundColor: 'rgba(255,255,255,0.86)', overflow: 'hidden', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 4 }}>轉動地球，點一個國家或地區</M></View>}
       {zoomed && rest && <Rise still={still}>{spot
-        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.soft, borderRadius: 30, paddingLeft: 20, paddingRight: 6, paddingVertical: 6 }}><View style={{ flex: 1 }}><Text numberOfLines={1} style={{ color: c.ink, fontSize: 19, lineHeight: 26, fontWeight: '800' }}>{spotName(spot)}</Text>{spot.country !== spot.name && <M style={{ lineHeight: 18 }}>{landName(spot.a ?? '', spot.country)}</M>}</View><Btn title="出發" icon={Go} busy={busy} onPress={() => onDepart(spot)} /></View>
+        ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.soft, borderRadius: 30, paddingLeft: mark ? 12 : 20, paddingRight: 6, paddingVertical: 6 }}>{mark && <Svg width={42} height={50} viewBox="-19 -45 38 47"><Sight m={mark} color /></Svg>}<View style={{ flex: 1 }}><Text numberOfLines={1} style={{ color: c.ink, fontSize: 19, lineHeight: 26, fontWeight: '800' }}>{spotName(spot)}</Text>{(mark || spot.country !== spot.name) && <M style={{ lineHeight: 18 }}>{[spot.country !== spot.name && landName(spot.a ?? '', spot.country), mark && tr(mark.sight)].filter(Boolean).join(' · ')}</M>}</View><Btn title="出發" icon={Go} busy={busy} onPress={() => onDepart(spot)} /></View>
         : <View style={{ backgroundColor: c.soft, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 12 }}><Text style={{ color: c.ink, fontSize: 15, textAlign: 'center' }}>這裡離陸地太遠，把圖釘移到想去的地方</Text></View>}</Rise>}
     </View>
     {find && <FindSheet onClose={() => setFind(false)} onPick={(s) => { setFind(false); g.goTo(s.a, s); }} />}
