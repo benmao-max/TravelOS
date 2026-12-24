@@ -1,3 +1,4 @@
+import { tripOn } from '@core/route.ts';
 import { join, tr, tx } from './i18n.ts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -41,9 +42,9 @@ export function RouteMap({ b }: { b: Bundle }) {
       {canEdit(b) && <View style={{ marginBottom: 12 }}><SmoothBtn b={b} day={day.day_no} /></View>}
       {p.map((x, i) => <View key={x.id}>
         {i > 0 && <Row style={{ marginBottom: 12, paddingLeft: 12 }}><M style={{ flex: 1 }}>{tx`直線約 ${km(p[i - 1], x) < 1 ? tx`${Math.round(km(p[i - 1], x) * 100) * 10} 公尺` : tx`${km(p[i - 1], x).toFixed(1)} 公里`}`}</M><LinkBtn small kind="text" title="查大眾運輸" url={mapRoute(p[i - 1], x)} /></Row>}
-        <Card><Row><B style={{ flex: 1 }}>{i + 1}. {x.name}</B><LinkBtn small title="開啟地圖" url={mapItem(x.item, b.trip.destination)} /></Row></Card>
+        <Card><Row><B style={{ flex: 1 }}>{i + 1}. {x.name}</B><LinkBtn small title="開啟地圖" url={mapItem(x.item, tripOn(b.trip, x.item.day_no).destination)} /></Row></Card>
       </View>)}
     </>}
-    {other.length > 0 && <><M style={{ marginBottom: 8 }}>下面的地點沒有座標，畫不進示意圖：</M>{other.map((e) => e.kind === 'item' && <Card key={e.key}><Row><B style={{ flex: 1 }}>{e.item.title}</B><LinkBtn small title="開啟地圖" url={mapItem(e.item, b.trip.destination)} /></Row></Card>)}</>}
+    {other.length > 0 && <><M style={{ marginBottom: 8 }}>下面的地點沒有座標，畫不進示意圖：</M>{other.map((e) => e.kind === 'item' && <Card key={e.key}><Row><B style={{ flex: 1 }}>{e.item.title}</B><LinkBtn small title="開啟地圖" url={mapItem(e.item, tripOn(b.trip, e.item.day_no).destination)} /></Row></Card>)}</>}
   </>;
 }

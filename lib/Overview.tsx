@@ -1,4 +1,5 @@
 // 旅程總覽:月曆標出每趟旅程與航班日,環形圖看各國待了幾天
+import { daysBy } from './tally.ts';
 import { Text } from './Txt';
 import { tr, tx } from './i18n.ts';
 import { useMemo, useState } from 'react';
@@ -11,7 +12,6 @@ import Down from 'lucide-react-native/icons/plane-landing';
 import { addDays, dayDiff, monthCells, todayStr, tripDays, yearMonth } from '@core/dates.ts';
 import { activeBookings, type Bundle } from '@core/types.ts';
 import { legsOf } from './legs.ts';
-import { countryName } from './locale.ts';
 import { Weekdays } from './Weekdays';
 import { B, Card, H2, IconBtn, M, Row, useC } from './ui';
 
@@ -40,11 +40,6 @@ export function TripCalendar({ bundles, onOpen }: { bundles: Bundle[]; onOpen: (
 }
 
 const RING = ['#2D7A4C', '#F7D32E', '#E08FA0', '#8FB7D3', '#A9B4AC'];
-/** 各國天數。只有一個國家時也成立;沒有日期的旅程不算 */
-export function daysBy(bundles: Bundle[]): { name: string; days: number }[] {
-  const m = new Map<string, number>(); for (const b of bundles) { const n = tripDays(b.trip); if (n) { const k = countryName(b.trip); m.set(k, (m.get(k) ?? 0) + n); } }
-  const l = [...m].map(([name, days]) => ({ name, days })).sort((a, b) => b.days - a.days); return l.length > 5 ? [...l.slice(0, 4), { name: '其他', days: l.slice(4).reduce((n, x) => n + x.days, 0) }] : l;
-}
 export function Insights({ bundles }: { bundles: Bundle[] }) {
   const c = useC(), list = daysBy(bundles), total = list.reduce((n, x) => n + x.days, 0); if (!total) return null;
   const R = 50, len = 2 * Math.PI * R, gap = list.length > 1 ? 5 : 0; let at = 0;

@@ -17,33 +17,33 @@ import { FlightPanel } from '../Flight';
 import { STATE_NAME } from '../flightApi';
 import { useAiConsent } from '../consent';
 import { airLeft, airportsIn, boarding, endsIn, flown, minsTo, overdue, span, stayOf, wayOf } from '../journey.ts';
-import { countryName, countryOf, homeOf } from '../locale.ts';
+import { townIn } from '../i18n.ts';
+import { stopOn } from '@core/route.ts';
+import { homeLand, treksOf } from '../trek.ts';
+import { countryName, countryOf } from '../locale.ts';
 import { canNotify, hasPermission } from '../notify';
 import { repo } from '../repo';
 import { useStore } from '../store';
 import { km } from '../timeline.ts';
 import { useBusy } from '../useDirty';
 import { B, Btn, Card, Chips, fixTime, H2, IconBtn, LinkBtn, M, Row, Sheet, T, Tag, TimeField, useC, useToast } from '../ui';
+import { ENTRY, FORM } from '../visa.ts';
 import { entryRules } from './api';
 import { PlaneArt } from './art';
 import { Big, CopyI, Fact, Sources, useCopy, useHold } from './bits';
 import { PassBtn } from './PassSheet';
 
-/** 官方入境表單。需不需要填以官網為準 */
-const FORM: Record<string, [string, string]> = { JP: ['Visit Japan Web', 'https://www.vjw.digital.go.jp/'], KR: ['韓國電子入境卡', 'https://www.e-arrivalcard.go.kr/'], TH: ['泰國數位入境卡 TDAC', 'https://tdac.immigration.go.th/'], MY: ['馬來西亞入境卡 MDAC', 'https://imigresen-online.imi.gov.my/mdac/main'], ID: ['All Indonesia 入境申報', 'https://allindonesia.imigrasi.go.id/'], PH: ['菲律賓 eTravel', 'https://etravel.gov.ph/'] };
-/** 各語言使用者最可能需要的官方簽證查詢 */
-const ENTRY: Record<Lang, [string, string]> = { zh: ['外交部：各國簽證與入境', 'https://www.boca.gov.tw/'], ja: ['外務省 海外安全ホームページ', 'https://www.anzen.mofa.go.jp/'], ko: ['외교부 해외안전여행', 'https://www.0404.go.kr/'], en: ['IATA Travel Centre', 'https://www.iatatravelcentre.com/'] };
 const DOCS: [string, string][] = [['fly:passport', '護照（效期與簽證都確認過）'], ['fly:pass', '登機證，截圖或列印一份'], ['fly:power', '行動電源和備用電池放隨身行李'], ['fly:liquid', '隨身液體每瓶 100ml 以下，裝進透明袋'], ['fly:form', '入境表單填好，QR code 存在手機']];
 
-export function FlightView({ b, id, now }: { b: Bundle; id: string; now: string }) {
+export function FlightView({ b, id, now, day }: { /** 旅程的目的地已經換成這班飛機要去的城市 */ b: Bundle; id: string; now: string; day: number }) {
   const c = useC(), router = useRouter(), { run, profile } = useStore(), copy = useCopy(), toast = useToast(), x = b.bookings.find((y) => y.id === id), [w, setW] = useState(0), [edit, setEdit] = useState(false), [bad, setBad] = useState(false), [rules, setRules] = useState<Awaited<ReturnType<typeof entryRules>> | null>(null), [asking, ask] = useBusy(), ok = useAiConsent(), [granted, setGranted] = useState(true);
   useEffect(() => { let on = true; if (canNotify) hasPermission().then((v) => { if (on) setGranted(v); }).catch(() => {}); return () => { on = false; }; }, [now]);
   const l = x?.live ?? null, [pa, pb] = useMemo(() => airportsIn(x?.title ?? ''), [x?.title]), from = l?.from ?? pa, to = l?.to ?? pb; if (!x) return null;
   const dep = l?.dep_est ?? x.start_local, arr = l?.arr_est ?? x.end_local, no = x.flight_no ?? flightNo(x.title), bd = boarding(x), left = bd ? minsTo(bd.at, now) : null, toDep = dep ? minsTo(dep, now) : null, lost = overdue(x, now), gone = lost || ['departed', 'arrived', 'diverted'].includes(l?.state ?? ''), way = wayOf(b, x), [ra, rz] = endsIn(x.title), off = l?.state === 'cancelled', photo = l?.craft?.photo && !bad ? l.craft.photo : null;
   const A = from && from.lat !== null && from.lng !== null ? { lat: from.lat, lng: from.lng } : null, Z = to && to.lat !== null && to.lng !== null ? { lat: to.lat, lng: to.lng } : null, dist = A && Z ? km(A, Z) : null, at = l?.state === 'arrived' ? 1 : A && Z && l?.pos ? km(A, l.pos) / (km(A, l.pos) + km(l.pos, Z)) : flown(x, now, dist ? dist / 780 + 0.5 : null);
-  const chg = (n: string | null, o: string | null) => !!n && !!o && n !== o, cc = countryOf(b.trip), form = FORM[cc ?? ''], stay = stayOf(b), tasks = new Set(b.tasks), abroad = cc !== homeOf(), enter = abroad && way === 'out', near = left !== null && left <= 10 && !gone && !off, alarm = canNotify && profile.notify && granted;
+  const chg = (n: string | null, o: string | null) => !!n && !!o && n !== o, trek = treksOf(b).find((t) => t.booked.some((y) => y.id === x.id)) ?? null, cc = countryOf(b.trip), form = FORM[cc ?? ''], stay = stayOf(b, arr?.slice(0, 10)), tasks = new Set(b.tasks), home = homeLand(b.trip), abroad = trek ? trek.from.country !== trek.to.country : cc !== home, enter = trek ? abroad && trek.to.country !== home : abroad && way === 'out', stop = stopOn(b.trip, day), near = left !== null && left <= 10 && !gone && !off, alarm = canNotify && profile.notify && granted;
   const End = ({ code, name, t, was, right }: { code: string; name: string; t: string | null; was: string | null; right?: boolean }) => <View style={{ flex: 1, alignItems: right ? 'flex-end' : 'flex-start' }}><Big size={36}>{code}</Big><M>{name}</M><Text style={{ color: chg(t, was) ? c.warn : c.ink, fontSize: 21, lineHeight: 28, fontWeight: '800', marginTop: 4 }}>{t ? t.slice(11) : '未填'}</Text>{chg(t, was) && <M style={{ textDecorationLine: 'line-through' }}>{tx`原訂 ${was!.slice(11)}`}</M>}{t && dep && t.slice(0, 10) !== dep.slice(0, 10) && <M>{shortDate(t.slice(0, 10))}</M>}</View>;
-  const info: [string, string | null][] = [['航班編號', no], ['當地住宿', stay ? join([stay.title, stay.location], comma()) : null], ['停留天數', b.trip.depart_date && b.trip.return_date ? tx`${dayDiff(b.trip.depart_date, b.trip.return_date) + 1} 天` : null], ['訂位代號', x.confirmation_code]];
+  const info: [string, string | null][] = [['航班編號', no], ['當地住宿', stay ? join([stay.title, stay.location], comma()) : null], ['停留天數', b.trip.depart_date && b.trip.return_date ? tx`${stop.to - stop.from + 1} 天` : null], ['訂位代號', x.confirmation_code]];
   return <View onLayout={(e) => setW(e.nativeEvent.layout.width)}>
     {/* 飛機照片與編號 */}
     <View style={{ borderRadius: 28, overflow: 'hidden', backgroundColor: c.card, marginBottom: 6 }}>{w > 0 && (photo ? <Image source={{ uri: photo.url }} onError={() => setBad(true)} accessibilityLabel={tx`${l?.craft?.reg ?? '這架'}飛機的照片`} style={{ width: w, height: Math.round(w * 0.52) }} resizeMode="cover" /> : <PlaneArt w={w} h={Math.round(w * 0.46)} />)}
@@ -51,7 +51,7 @@ export function FlightView({ b, id, now }: { b: Bundle; id: string; now: string 
     <M style={{ marginBottom: 14, paddingHorizontal: 4 }}>{photo ? tx`照片：${photo.by ?? '作者不詳'}${photo.license ? tx`（${photo.license}）` : ''}，可能不是同一架` : l?.craft?.reg ? '這架飛機目前沒有可用的照片，先用示意圖' : '飛機編號多半在起飛前一天內公布'}</M>
     {/* 起訖 */}
     <Card><Row style={{ marginBottom: 10 }}><H2 style={{ flex: 1 }}>{x.title}</H2>{l && <Tag text={STATE_NAME[l.state][0]} tone={STATE_NAME[l.state][1]} />}</Row>
-      <Row style={{ alignItems: 'flex-start' }}><End code={from?.iata ?? '起飛'} name={(from?.name && airName(from.iata, from.name)) || ra || (way === 'back' ? b.trip.destination : '出發地')} t={dep} was={x.start_local} /><View style={{ alignItems: 'center', paddingTop: 8, width: 84 }}><Plane size={24} color={c.brand} style={{ transform: [{ rotate: '45deg' }] } as any} />{dist && <M style={{ fontSize: 13 }}>{tx`${Math.round(dist).toLocaleString('en-US')} 公里`}</M>}</View><End right code={to?.iata ?? '抵達'} name={(to?.name && airName(to.iata, to.name)) || rz || (way === 'back' ? '回程' : b.trip.destination)} t={arr} was={x.end_local} /></Row></Card>
+      <Row style={{ alignItems: 'flex-start' }}><End code={from?.iata ?? '起飛'} name={(from?.name && airName(from.iata, from.name)) || ra || (trek ? townIn(trek.from.name, trek.from.country) : way === 'back' ? b.trip.destination : '出發地')} t={dep} was={x.start_local} /><View style={{ alignItems: 'center', paddingTop: 8, width: 84 }}><Plane size={24} color={c.brand} style={{ transform: [{ rotate: '45deg' }] } as any} />{dist && <M style={{ fontSize: 13 }}>{tx`${Math.round(dist).toLocaleString('en-US')} 公里`}</M>}</View><End right code={to?.iata ?? '抵達'} name={(to?.name && airName(to.iata, to.name)) || rz || (trek ? townIn(trek.to.name, trek.to.country) : way === 'back' ? '回程' : b.trip.destination)} t={arr} was={x.end_local} /></Row></Card>
     {/* 登機倒數 */}
     {off ? <Card style={{ backgroundColor: c.warnSoft }}><H2 style={{ color: c.warn }}>航班顯示取消</H2><T>請盡快向航空公司確認改搭或退票。</T></Card> : lost ? <Card><H2>應該已經起飛了</H2><T>{tx`最後查到的動態還停在起飛前${l ? tx`（${new Date(l.updated_at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })}）` : ''}，多半是飛機上沒有網路。如果還沒起飛，請看機場看板。`}</T></Card> : bd && !gone ? <View aria-live="polite" style={{ backgroundColor: near ? c.accentFill : c.soft, borderRadius: 28, padding: 20, marginBottom: 12 }}>
       <Row><Door size={20} color={near ? c.ink : c.fill} /><Text style={{ flex: 1, color: c.ink, fontSize: 16, fontWeight: '700' }}>{left! > 0 ? near ? '快登機了' : '距離登機' : '登機中'}</Text><Text style={{ color: c.ink, fontSize: 16, fontWeight: '700' }}>{bd.at.slice(11)}</Text></Row>

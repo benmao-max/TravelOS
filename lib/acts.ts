@@ -5,4 +5,4 @@ export const act = {
   shift: (day: number) => `調整第 ${day} 天的時間`, undo: (what: string) => `收回：${what}`,
   book: (t: string) => `加入訂單「${t}」`, rebook: (t: string) => `修改訂單「${t}」`, unbook: (t: string) => `刪除訂單「${t}」`, spend: (t: string) => `記了一筆花費「${t}」`,
 };
-export const SMOOTH = '一鍵順路', REPLAN = '重新排了整份行程', RETRIP = '修改了旅程資料', JOINED = '加入了這趟旅程'; // JOINED 由資料庫的 join_trip 寫入
+export const SMOOTH = '一鍵順路', STAYS = '放進每晚住宿', REPLAN = '重新排了整份行程', RETRIP = '修改了旅程資料', JOINED = '加入了這趟旅程'; // JOINED 由資料庫的 join_trip 寫入

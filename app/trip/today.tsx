@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import X from 'lucide-react-native/icons/x';
 import Go from 'lucide-react-native/icons/navigation';
 import { shortDate } from '@core/dates.ts';
+import { tripOn } from '@core/route.ts';
 import { findCity } from '@/data/places.ts';
 import { Text } from '@/lib/Txt';
 import { BigMap } from '@/lib/live/BigMap';
@@ -25,9 +26,9 @@ export default function Today() {
   const today = b ? dayToday(b, now) : null, day = Number(p.day) || today || (b ? firstDay(b) : 1), raw = useMemo(() => (b ? callsOf(b, day) : []), [b, day]), [found, setFound] = useState<Record<string, { lat: number; lng: number }>>({}), calls = useMemo(() => raw.map((x) => (x.lat === null && found[x.key] ? { ...x, ...found[x.key] } : x)), [raw, found]), [on, setOn] = useState<string | null>(null), [tall, setTall] = useState(250), strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const path = useMemo(() => calls.flatMap((x) => (x.lat !== null && x.lng !== null ? [{ lat: x.lat, lng: x.lng }] : [])), [calls]);
   const pinned = useMemo(() => pinsOf(calls), [calls]), spots = pinned.spots, atPin = on ? pinned.of[on] ?? null : null;
-  const center = useMemo(() => { if (!b) return null; const t = findCity(b.trip.destination); return t ? { lat: t.lat, lng: t.lng } : whereIs(b.trip); }, [b?.trip.destination, b?.trip.country]);
+  const spot = b ? tripOn(b.trip, day) : null, center = useMemo(() => { if (!spot) return null; const t = findCity(spot.destination); return t ? { lat: t.lat, lng: t.lng } : whereIs(spot); }, [spot?.destination, spot?.country]);
   useEffect(() => { // 有地址但沒標點的:用手機的地址服務補上位置(不寫回資料)
-    let ok = true; (async () => { for (const x of raw) { if (x.lat !== null || x.step.kind === 'flight') continue; const s = stopOf(x.step); if (!s || (!s.address && x.step.kind !== 'hotel')) continue; const p = await quietly(s.address ?? `${b?.trip.destination} ${s.name}`); if (!ok) return; if (p) setFound((v) => ({ ...v, [x.key]: p })); } })(); return () => { ok = false; };
+    let ok = true; (async () => { for (const x of raw) { if (x.lat !== null || x.step.kind === 'flight') continue; const s = stopOf(x.step); if (!s || (!s.address && x.step.kind !== 'hotel')) continue; const p = await quietly(s.address ?? `${spot?.destination} ${s.name}`); if (!ok) return; if (p) setFound((v) => ({ ...v, [x.key]: p })); } })(); return () => { ok = false; };
   }, [raw]);
   useEffect(() => { if (b && today === day) readAsked().then((v) => { if (v !== 'off') markAsked(`${b.trip.id}|${now.slice(0, 10)}`); }); }, [b?.trip.id, today, day]); // 看過今天的就算問過了;關掉的人不會因此又打開
   useEffect(() => { const k = calls.findIndex((x) => x.key === on); if (k >= 0) strip.current?.scrollTo({ x: Math.max(0, k * (W + 10) - Math.min(640, win.width) / 2 + W / 2 + 16), animated: true }); }, [on]);
@@ -37,7 +38,7 @@ export default function Today() {
   const pick = (k: string) => setOn(on === k ? null : k), picked = calls.find((x) => x.key === on), top = Math.max(ins.top, 10);
   return <View style={{ flex: 1, backgroundColor: c.bg }}>
     <View style={{ flex: 1 }}>
-      <BigMap spots={spots} path={path} city={b.trip.destination} center={center} on={atPin} onPick={(k) => setOn(atPin === k ? null : k)} pad={{ top: top + 62, bottom: tall }} title={tx`第 ${day} 天的地圖，共 ${calls.length} 站`} />
+      <BigMap spots={spots} path={path} city={spot!.destination} center={center} on={atPin} onPick={(k) => setOn(atPin === k ? null : k)} pad={{ top: top + 62, bottom: tall }} title={tx`第 ${day} 天的地圖，共 ${calls.length} 站`} />
       <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, top, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View pointerEvents="none" style={{ flex: 1, alignItems: 'flex-start' }}><View style={{ backgroundColor: c.soft, borderRadius: 24, minHeight: 48, paddingHorizontal: 18, paddingVertical: 5, justifyContent: 'center', boxShadow: '0 2px 12px rgba(20,23,21,0.14)', maxWidth: '100%' }}><Text numberOfLines={1} style={{ color: c.ink, fontSize: 16, lineHeight: 21, fontWeight: '800' }}>{tx`第 ${day} 天`}{date ? ` ${shortDate(date)}` : ''}</Text><Text numberOfLines={1} style={{ color: c.mu, fontSize: 13, lineHeight: 17 }}>{b.trip.title}</Text></View></View>
         <View style={{ backgroundColor: c.soft, borderRadius: 24, boxShadow: '0 2px 12px rgba(20,23,21,0.14)' }}><IconBtn icon={X} label="關閉地圖" color={c.ink} onPress={close} /></View>

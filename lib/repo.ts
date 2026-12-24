@@ -5,13 +5,15 @@ import * as Crypto from 'expo-crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { dayDiff, isDate, isLocal, todayStr } from '@core/dates.ts';
 import { MAX_DAYS } from '@core/types.ts';
-import type { Booking, Bundle, DayNote, Expense, Item, Message, Plan, Role, Sync, Template, Trip } from '@core/types.ts';
+import { cleanBase, cleanStops } from '@core/route.ts';
+import { cleanAsks, cleanMemo } from '@core/memory.ts';
+import type { Base, Booking, Bundle, DayNote, Expense, Item, Message, Plan, Role, Sync, Template, Trip } from '@core/types.ts';
 import type { Offer, PriceRef } from './agencyMatch';
 import { demoOffers, demoRefs } from '../data/demo';
 import { ownKey } from './own.ts';
 import { supabase } from './supabase';
 
-export type Profile = { display_name: string; notify: boolean };
+export type Profile = { display_name: string; notify: boolean; /** 住的城市:旅程的起點與終點。沒設定就用時區猜 */ home?: Base | null; /** AI 排每一趟旅程都要照做的習慣 */ asks?: string[] };
 export type NewTrip = Omit<Trip, 'id' | 'created_at'>;
 /** 可以整批更新的欄位 */
 export type ItemPatch = Partial<Pick<Item, 'sort_order' | 'day_no' | 'start_time' | 'done' | 'title' | 'data'>>;
@@ -88,10 +90,10 @@ function repair(d: Db): Db {
   const list = <T,>(a: unknown): T[] => (Array.isArray(a) ? a.filter((x) => x && typeof x === 'object') : []) as T[];
   const trips = list<Trip>(d.trips).filter((t) => typeof t.id === 'string' && typeof t.destination === 'string').map((t) => {
     const dep = isDate(t.depart_date) ? t.depart_date : null, ret = dep && isDate(t.return_date) && t.return_date >= dep && dayDiff(dep, t.return_date) < MAX_DAYS ? t.return_date : null;
-    return { ...t, title: t.title || `${t.destination}之旅`, needs: Array.isArray(t.needs) ? t.needs : [], styles: Array.isArray(t.styles) ? t.styles : [], depart_date: dep, return_date: ret };
+    return { ...t, title: t.title || `${t.destination}之旅`, needs: Array.isArray(t.needs) ? t.needs : [], styles: Array.isArray(t.styles) ? t.styles : [], depart_date: dep, return_date: ret, ...(t.origin ? { origin: cleanBase(t.origin) } : {}), ...(t.stops ? { stops: cleanStops(t.stops) } : {}), ...(t.memo ? { memo: cleanMemo(t.memo) } : {}) };
   });
   const ids = new Set(trips.map((t) => t.id)), own = <T extends { trip_id: string }>(a: unknown) => list<T>(a).filter((x) => ids.has(x.trip_id));
-  return { ...d, trips, days: own(d.days), items: own(d.items), bookings: own<Booking>(d.bookings).map((b) => ({ ...b, start_local: isLocal(b.start_local) ? b.start_local : null, end_local: isLocal(b.end_local) ? b.end_local : null })), expenses: own<Expense>(d.expenses).filter((e) => Number.isFinite(e.amount) && isDate(e.spent_on)), tasks: own(d.tasks), messages: own(d.messages), templates: list<Template>(d.templates).filter((x) => typeof x.id === 'string' && typeof x.title === 'string'), favorites: Array.isArray(d.favorites) ? d.favorites.filter((x) => typeof x === 'string') : [], profile: { display_name: String(d.profile?.display_name ?? ''), notify: d.profile?.notify !== false } };
+  return { ...d, trips, days: own(d.days), items: own(d.items), bookings: own<Booking>(d.bookings).map((b) => ({ ...b, start_local: isLocal(b.start_local) ? b.start_local : null, end_local: isLocal(b.end_local) ? b.end_local : null })), expenses: own<Expense>(d.expenses).filter((e) => Number.isFinite(e.amount) && isDate(e.spent_on)), tasks: own(d.tasks), messages: own(d.messages), templates: list<Template>(d.templates).filter((x) => typeof x.id === 'string' && typeof x.title === 'string'), favorites: Array.isArray(d.favorites) ? d.favorites.filter((x) => typeof x === 'string') : [], profile: { display_name: String(d.profile?.display_name ?? ''), notify: d.profile?.notify !== false, ...(d.profile?.home ? { home: cleanBase(d.profile.home) } : {}), ...(d.profile?.asks ? { asks: cleanAsks(d.profile.asks) } : {}) } };
 }
 
 /** 記住草稿的原定時間,並標記由系統命名的交通積木 */
@@ -262,7 +264,7 @@ export class CloudRepo implements Repo {
   async templates() { return ok(await this.sb.from('block_templates').select('id, title, kind, area, duration_min, lat, lng, note, data').order('created_at', { ascending: false }).limit(100)) as Template[]; }
   async saveTemplate({ title, kind, area, duration_min, lat, lng, note, data }: Omit<Template, 'id'>) { ok(await this.sb.from('block_templates').insert({ title, kind, area, duration_min, lat, lng, note, data })); }
   async deleteTemplate(id: string) { ok(await this.sb.from('block_templates').delete().eq('id', id)); }
-  async profile() { const r = await this.sb.from('profiles').select('display_name, notify').maybeSingle(); if (r.error) ok(r); return { display_name: r.data?.display_name ?? '', notify: r.data?.notify ?? true }; }
+  async profile() { const r = await this.sb.from('profiles').select('display_name, notify, home, asks').maybeSingle(); if (r.error) ok(r); return { display_name: r.data?.display_name ?? '', notify: r.data?.notify ?? true, home: cleanBase(r.data?.home), asks: cleanAsks(r.data?.asks) }; }
   async saveProfile(p: Profile) { ok(await this.sb.from('profiles').upsert({ ...p, user_id: (await this.uid()).id, updated_at: new Date().toISOString() })); }
   async offers() {
     const [o, r] = await Promise.all([this.sb.from('agency_offers').select('*, agency:agencies!inner(id,name,license_no,sponsored,website)'), this.sb.from('price_refs').select('*')]);

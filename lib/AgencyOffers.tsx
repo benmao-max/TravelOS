@@ -3,6 +3,7 @@ import { Text } from './Txt';
 import { join, tx } from './i18n.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
+import { isMulti } from '@core/route.ts';
 import { activeBookings, type Bundle } from '@core/types.ts';
 import { recommend, type Match, type Offer, type PriceRef } from './agencyMatch';
 import { repo } from './repo';
@@ -14,7 +15,7 @@ export function AgencyOffers({ b }: { b: Bundle }) {
   const c = useC(), ask = useAsk(), { run } = useStore(), t = b.trip, hidden = b.tasks.includes('hide_agency');
   const [src, setSrc] = useState<{ offers: Offer[]; refs: PriceRef[] } | null>(null);
   useEffect(() => { if (!hidden) repo.offers().then(setSrc).catch(() => setSrc(null)); }, [hidden]);
-  const list = useMemo(() => (src && !hidden ? recommend(t, src.offers, activeBookings(b.bookings), src.refs) : []), [src, b, hidden]);
+  const list = useMemo(() => (src && !hidden && !isMulti(t) ? /* 套裝行程只去一個地方,和跑好幾站的旅程沒辦法比 */ recommend(t, src.offers, activeBookings(b.bookings), src.refs) : []), [src, b, hidden]);
   if (!list.length) return null;
   const demo = repo.kind === 'local';
   async function contact(m: Match) {

@@ -2,8 +2,10 @@
 import { dateOfDay, toHM, toMin, tripDays } from '@core/dates.ts';
 import { activeBookings, type Bundle, type Plan, type PlanItem } from '@core/types.ts';
 import { findCity, latestEnd, NIGHT, openOn, placesOf, type Place } from '../data/places.ts';
-import { MODE, roughMin, suggestMode } from './flow.ts';
+import { handsOf } from '@core/memory.ts';
+import { fillMoves, keepHands } from './memory.ts';
 import { legsOf } from './legs.ts';
+import { addTreks, cityOn, freeOn, treksOf } from './trek.ts';
 import { km } from './timeline.ts';
 
 const LIMIT = { relaxed: 2, normal: 3, packed: 4 } as const;
@@ -14,10 +16,13 @@ export function dayWindow(b: Bundle, day: number, total: number) {
   let from = day === 1 ? 13 * 60 : 9 * 60 + 30, to = day === total && total > 1 ? 14 * 60 : 21 * 60;
   if (total === 1) from = 9 * 60 + 30;
   const busy: [number, number][] = [];
+  const free = freeOn(b, day); // 還沒訂票的路程:先照估的時間讓開
+  if (free && !(day === 1 && arrive)) { if (free.from !== null) from = free.from >= 1440 ? 1440 : Math.max(free.from, 510); if (free.from !== null && day > 1) to = 21 * 60; }
+  if (free?.to != null && !leave) to = Math.min(21 * 60, free.to);
   if (!date) return { from, to, busy };
   if (arrive) {
     const d = arrive.slice(0, 10), t = toMin(arrive.slice(11)) + (out.at(-1)!.type === 'flight' ? 90 : 30);
-    if (date < d) return { from: 0, to: 0, busy };           // 還在路上
+    if (date < d || (date === d && out.some((x) => x.end_local && x.end_local < x.start_local!))) return { from: 0, to: 0, busy }; // 還在路上;飛過換日線的那天留給搭機
     if (date === d) from = Math.max(day === 1 ? 0 : from, t, 8 * 60 + 30);
   }
   if (leave) {
@@ -52,32 +57,26 @@ function withBlocks(b: Bundle, day: number, items: PlanItem[], from: number): Pl
   const blank = { area: null, lat: null, lng: null, note: null, data: null }, first = toMin(items[0].start_time!), { arrive } = legsOf(b);
   const landed = arrive?.slice(0, 10) === dateOfDay(b.trip.depart_date, day), hotel = b.bookings.some((x) => x.type === 'hotel' && x.status !== 'cancelled');
   const out: PlanItem[] = [{ ...blank, title: landed ? '從機場或車站出發' : hotel && day > 1 ? '從飯店出發' : '出發', kind: 'start', start_time: toHM(Math.max(Math.min(from, first), first - 30)), duration_min: null }];
-  let prev: PlanItem | null = null;
-  for (const it of items) {
-    if (it.lat !== null && prev && prev.lat !== null) {
-      const mode = suggestMode(prev, it), need = roughMin(prev, it, mode)!, last = out.at(-1)!, end = toMin(last.start_time!) + (last.duration_min ?? 0), room = toMin(it.start_time!) - end;
-      if (room >= 5) out.push({ ...blank, title: `${MODE[mode].verb}${it.title}`, kind: 'transport', start_time: toHM(end), duration_min: Math.min(need, room), note: null, data: { mode } });
-    }
-    out.push({ ...it, data: null }); if (it.lat !== null) prev = it;
-  }
-  return out;
+  return fillMoves([...out, ...items]);
 }
 
 export function planOffline(b: Bundle): Plan {
-  const total = tripDays(b.trip) ?? 3;
-  const city = findCity(b.trip.destination);
+  const total = tripDays(b.trip) ?? 3, hands = handsOf(b, total), pins = [...hands.added, ...hands.moved], skip = new Set([...pins, ...hands.gone.filter((g) => g.k === 'place').map((g) => ({ title: g.n }))].map((x) => x.title)); // 親手改過的:移除的不再排,加的和移的先占好位置
   const gentle = b.trip.needs.some((n) => ['長輩', '行動不便', '親子'].includes(n));
   const perDay = gentle ? Math.min(LIMIT[b.trip.pace], 3) : LIMIT[b.trip.pace];
   const score = (p: Place) => p.tags.filter((t) => b.trip.styles.includes(t)).length * 2
     + (b.trip.needs.includes('親子') && p.tags.includes('親子樂園') ? 2 : 0) - (gentle && !p.easy ? 3 : 0);
-  let pool = city ? placesOf(city.name).filter((p) => !(b.trip.needs.includes('行動不便') && !p.easy)) : [];
+  const pools = new Map<string, Place[]>(), poolOf = (name: string | undefined) => { if (!name) return []; let l = pools.get(name); if (!l) pools.set(name, l = placesOf(name).filter((p) => !skip.has(p.name) && !(b.trip.needs.includes('行動不便') && !p.easy))); return l; }, treks = treksOf(b);
   const days = [];
 
   for (let day = 1; day <= total; day++) {
+    const city = findCity(cityOn(b, day)); let pool = poolOf(city?.name);
     const { from, to, busy } = dayWindow(b, day, total), date = dateOfDay(b.trip.depart_date, day);
-    if (to - from < 45) { days.push({ day_no: day, note: day === 1 ? '前往目的地' : '返程', items: [] }); continue; }
-    const items: PlanItem[] = [];
-    let t = round(from), note: string | null = null, lunch = false, dinner = false;
+    if (to - from < 45) { days.push({ day_no: day, note: treks.some((x) => x.day === day && x.kind !== 'back') ? null : day === 1 ? '前往目的地' : '返程', items: [] }); continue; }
+    const held = pins.filter((i) => i.day_no === day && i.start_time), eaten = (a: number, z: number) => [...held.filter((i) => i.kind === 'meal').map((i) => toMin(i.start_time!)), ...hands.gone.filter((g) => g.k === 'meal' && g.d === day).map((g) => (g.n === '午餐' ? 720 : g.n === '晚餐' ? 1080 : -1))].some((m) => m >= a && m < z);
+    for (const i of held) busy.push([toMin(i.start_time!) - 15, toMin(i.start_time!) + (i.duration_min ?? 60) + 15]);
+    const items: PlanItem[] = [], want = Math.max(0, perDay - held.filter((i) => i.kind === 'place').length);
+    let t = round(from), note: string | null = held.find((i) => i.kind === 'place' && i.area)?.area ? `${held.find((i) => i.kind === 'place' && i.area)!.area}一帶` : null, lunch = eaten(630, 900), dinner = eaten(1020, 1320);
     const meal = (kind: 'lunch' | 'dinner', area: string | null) => {
       const start = fit(round(t), kind === 'lunch' ? 60 : 75, 22 * 60, busy);
       if (start === null || start + 60 > to + 60) return;
@@ -93,11 +92,11 @@ export function planOffline(b: Bundle): Plan {
       const start = fit(round(t), p.min, Math.min(to, latestEnd(p)), busy);
       if (start === null || (date && !openOn(p, date))) return false;
       items.push({ title: p.name, kind: 'place', area: p.area, start_time: toHM(start), duration_min: p.min, lat: p.lat, lng: p.lng, note: p.blurb });
-      pool = pool.filter((x) => x.id !== p.id);
+      pool = pool.filter((x) => x.id !== p.id); if (city) pools.set(city.name, pool);
       t = start + p.min + 30; // 留 30 分鐘移動
       return true;
     };
-    for (let k = 0; k < perDay; k++) {
+    for (let k = 0; k < want; k++) {
       if (!lunch && t >= 11 * 60 + 30) { meal('lunch', seed?.area ?? null); lunch = true; }
       if (!dinner && t >= 17 * 60 + 30 && to >= 19 * 60) { meal('dinner', seed?.area ?? null); dinner = true; }
       if (dinner) break; // 晚餐後只考慮夜間景點(在下面處理)
@@ -108,13 +107,13 @@ export function planOffline(b: Bundle): Plan {
         .sort((x, y) => y.v - x.v);
       const got: { p: Place } | undefined = cands.find(({ p }) => (!s || km(s, p) < 6) && push(p));
       if (!got) break;
-      if (!s) { seed = got.p; note = `${got.p.area}一帶`; }
+      if (!s) { seed = got.p; note ??= `${got.p.area}一帶`; }
       if (got.p.min > 300) { lunch = true; items.at(-1)!.note += '；午餐可以在園區內吃'; break; }
     }
-    if (!items.some((i) => i.kind === 'place')) {
+    if (!items.some((i) => i.kind === 'place') && !held.length) {
       const len = 120, start = fit(round(t), len, to, busy);
       if (start !== null) {
-        items.push({ title: city ? '自由活動' : `${b.trip.destination}市區探索`, kind: 'free', area: null, start_time: toHM(start), duration_min: len, lat: null, lng: null,
+        items.push({ title: city ? '自由活動' : `${cityOn(b, day)}市區探索`, kind: 'free', area: null, start_time: toHM(start), duration_min: len, lat: null, lng: null,
           note: city ? '留白的時間，可以補逛或休息' : '這個城市還沒有內建景點，可以自己加入想去的地方' });
         t = start + len + 15;
       }
@@ -129,5 +128,5 @@ export function planOffline(b: Bundle): Plan {
     const sorted = items.sort((x, y) => toMin(x.start_time!) - toMin(y.start_time!));
     days.push({ day_no: day, note: note ?? (day === total && total > 1 ? '收尾與返程' : '自由安排'), items: withBlocks(b, day, sorted, from) });
   }
-  return { days };
+  return addTreks(b, keepHands({ days }, hands, total));
 }

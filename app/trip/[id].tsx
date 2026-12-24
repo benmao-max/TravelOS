@@ -1,4 +1,7 @@
 import { join, tr, tx } from '@/lib/i18n.ts';
+import { flight } from '@/lib/canvas.ts';
+import { MemoryPeek } from '@/lib/MemoryCard';
+import ListIcon from 'lucide-react-native/icons/list-checks';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -89,6 +92,8 @@ function PlanTab({ b }: { b: Bundle }) {
   return <>
     <Btn icon={BlocksI} title="打開排程畫布" onPress={() => router.push({ pathname: '/trip/canvas', params: { id } })} style={{ marginBottom: 8 }} />
     {canEdit(b) && <Btn icon={Bot} kind="soft" title={b.items.length ? '請 AI 重新排一份' : '請 AI 排一份'} onPress={() => router.push({ pathname: '/trip/plan', params: { id } })} style={{ marginBottom: 16 }} />}
+    <MemoryPeek b={b} />
+    {b.items.length > 0 && <Btn icon={ListIcon} kind="soft" title="出發前清單" onPress={() => router.push({ pathname: '/trip/checklist', params: { id } })} style={{ marginBottom: 16 }} />}
     {b.items.length ? <ListView b={b} /> : <M style={{ textAlign: 'center', fontSize: 15 }}>排好的行程會在這裡列成清單。</M>}
   </>;
 }
@@ -105,7 +110,7 @@ function ListView({ b }: { b: Bundle }) {
             const bk = e.kind === 'booking' ? BOOKING[e.booking.type] : null, I = e.kind === 'item' ? iconOf(e.item) : bk!.icon;
             return (
               <Row key={e.key} style={{ alignItems: 'flex-start', paddingTop: 12, gap: 10 }}>
-                <B style={{ width: 48, color: e.time ? c.ink : c.mu }}>{e.time ?? '—'}</B>
+                <B style={{ width: 48, color: e.time ? c.ink : c.mu }}>{e.kind === 'item' && e.item.kind === 'stay' && flight(e.item) ? '—' : e.time ?? '—'}</B>
                 <Pressable role="button" aria-label={can ? tx`編輯 ${e.kind === 'item' ? e.item.title : e.booking.title}` : tr(e.kind === 'item' ? e.item.title : e.booking.title)} style={{ flex: 1, flexDirection: 'row', gap: 10, minHeight: 44 }} onPress={() => e.kind === 'item' ? can ? router.push({ pathname: '/trip/item', params: { trip: id, id: e.item.id } }) : setSee(e.item) : router.push({ pathname: '/booking/form', params: { trip: id, id: e.booking.id } })}>
                   <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: bk ? c.accentSoft : c.soft, alignItems: 'center', justifyContent: 'center' }}><I size={17} color={bk ? c.accent : c.brand} /></View>
                   <View style={{ flex: 1 }}>

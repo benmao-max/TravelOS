@@ -3,9 +3,14 @@ import { tx } from './i18n.ts';
 import { useSyncExternalStore } from 'react';
 import * as Crypto from 'expo-crypto';
 import { toMin, tripDays } from '@core/dates.ts';
-import type { Bundle, Item, ItemData, Template } from '@core/types.ts';
+import { memoOf, type Memo } from '@core/memory.ts';
+import { canEdit, type Bundle, type Item, type ItemData, type Plan, type Template } from '@core/types.ts';
+import { memoAfter } from './memory.ts';
+import { sortByTime } from '@core/validate.ts';
+import { follow, sigOf, trekItems, treksOf } from './trek.ts';
 import { blocksOf, dayItems, floorOf, isBlank, landAt, putItem, tooLate, toItems, wallsOf } from './canvas.ts';
-import { act } from './acts.ts';
+import { act, STAYS } from './acts.ts';
+import { fixStays, isStay } from './stay.ts';
 import { mergeBlock, onlyMine, same, type Diff, type Edit } from './merge.ts';
 import { logAct, repo, type ItemPatch } from './repo';
 import { itemsOf } from './timeline.ts';
@@ -61,7 +66,7 @@ async function apply(trip: string, now: Item[], d: Diff): Promise<Diff> {
   return { fresh: removed, edits: back, gone: d.fresh.map((i) => i.id) };
 }
 async function commitNow(b: Bundle, prev: Item[], next: Item[], label: string) {
-  const d = compare(prev.filter((i) => !isBlank(i.id)), solid(next)); if (!d.edits.length && !d.fresh.length && !d.gone.length) return;
+  const d = compare(prev.filter((i) => !isBlank(i.id)), follow(b, prev, solid(next), newId)); if (!d.edits.length && !d.fresh.length && !d.gone.length) return;
   const diff = await apply(b.trip.id, b.items, d); steps = [...steps, { trip: b.trip.id, label, diff, mine: d }].slice(-60); tell(); logAct(b.trip.id, label);
 }
 /** 存下 prev → next 的差異,並放進可收回的清單 */
@@ -80,6 +85,34 @@ export const undo = (trip: string) => inLine(async () => {
 /** 空白的「出發」第一次真的要存時,換成正式的編號 */
 export const solid = (l: Item[]) => l.map((i) => (isBlank(i.id) ? { ...i, id: newId() } : i));
 
+/** 改這趟旅程的 AI 記憶。先讀最新的,不會蓋掉旅伴剛加的 */
+export const editMemo = (trip: string, f: (m: Memo, now: Bundle) => Memo) => inLine(async () => { const b = await latest(trip); await repo.updateTrip(trip, { memo: f(memoOf(b.trip), b) }); });
+/** 套用新行程,並記下現在的樣子,之後才知道使用者又改了哪些 */
+export const applyPlan = (trip: string, plan: Plan, freed: string[] = []) => inLine(async () => {
+  const before = await latest(trip); await repo.savePlan(trip, plan);
+  await latest(trip).then((b) => repo.updateTrip(trip, { memo: memoAfter(before, b, tripDays(before.trip) ?? 3, freed) })).catch(() => {}); // 行程已經換好;沒記成功時編號全對不上,handsOf 會當成沒有改過
+});
+/** 離家、換城市、回家的積木,照最新的站點與訂單重排。all:剛建立或改了站點,缺的路段也補上;平常只更新已經有的,使用者移除過的不會又跑出來 */
+export const relayTreks = (trip: string, all = false) => inLine(async () => {
+  const b0 = await latest(trip); if (!canEdit(b0)) return; const beds = b0.items.some(isStay); if (beds) await layStays(b0, all); const b = beds ? await latest(trip) : b0;
+  const old = b.items.filter((i) => i.data?.leg && !isStay(i)), l = treksOf(b), days = new Set<number>(); if (!all && !old.length) return;
+  const stale = old.filter((i) => { const x = l.find((y) => y.key === i.data!.leg); return !x || i.data!.sig !== sigOf(x); }), fresh = l.filter((x) => { const mine = old.filter((i) => i.data!.leg === x.key); return mine.length ? mine.some((i) => stale.includes(i)) : all; });
+  const drop = old.filter((i) => stale.includes(i) || fresh.some((x) => x.key === i.data!.leg)); for (const i of drop) { await repo.deleteItem(i.id); days.add(i.day_no); }
+  let left = b.items.filter((i) => !drop.includes(i)); const added: Item[] = [];
+  for (const x of fresh) for (const i of trekItems(x)) { if (i.kind === 'start' && x.kind !== 'out' && [...left, ...added].some((y) => y.day_no === x.day && y.kind === 'start')) continue; added.push({ ...i, id: newId(), trip_id: trip, day_no: x.day, sort_order: 99, done: false }); days.add(x.day); }
+  // 離家那天只留「從家裡出發」,原本空白的「出發」不用了
+  const spare = left.filter((i) => i.kind === 'start' && !i.data?.address && i.lat === null && added.some((y) => y.data?.home && y.day_no === i.day_no)); for (const i of spare) await repo.deleteItem(i.id); left = left.filter((i) => !spare.includes(i));
+  for (const i of added) await repo.saveItem(i);
+  for (const d of days) { const seq = sortByTime([...left, ...added].filter((i) => i.day_no === d).sort((p, q) => p.sort_order - q.sort_order)); await repo.patchItems(trip, seq.flatMap((i, n) => (i.sort_order === n ? [] : [{ id: i.id, patch: { sort_order: n } }]))); }
+});
+/** 住宿積木:照最新的日期、站點和訂單換掉過時的 */
+async function layStays(b: Bundle, all: boolean) {
+  const { drop, add } = fixStays(b, all); for (const i of drop) await repo.deleteItem(i.id);
+  for (const { day, item } of add) await repo.saveItem({ ...item, id: newId(), trip_id: b.trip.id, day_no: day, sort_order: 99, done: false });
+  return add.length;
+}
+/** 每一晚都放一塊住宿(自己排的旅程用),回傳放了幾塊 */
+export const putStays = (trip: string) => inLine(async () => { const b = await latest(trip); if (!canEdit(b)) return 0; const n = await layStays(b, true); if (n) logAct(trip, STAYS); return n; });
 /** 加入或修改一塊(設定頁、探索、我的積木)。at = 指定時間(分),null = 自動找空位;base = 打開設定頁時的內容 */
 export const saveBlock = (trip: string, y: Item, to: number | null, base?: Item) => inLine(async () => {
   const b = await latest(trip), old = b.items.find((i) => i.id === y.id), x = base && old ? mergeBlock(base, y, old) : y; let at = to;

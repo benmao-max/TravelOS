@@ -2,7 +2,7 @@
 import { adminClient, AiError, askClaude, cors, getUser, json, userClient } from '../_shared/server.ts';
 import { isLang, withLang } from '../_shared/prompts.ts';
 import type { Lang } from '../_shared/dates.ts';
-import { cleanDishes, cleanMenu, cleanSaid, dishesPrompt, entryPrompt, GMODE, menuPrompt, parsePlace, parseRoute, PLACE_FIELDS, ROUTE_FIELDS, sayPrompt } from '../_shared/travel.ts';
+import { airPrompt, cleanDishes, cleanMenu, cleanSaid, dishesPrompt, entryPrompt, GMODE, menuPrompt, parsePlace, parseRoute, PLACE_FIELDS, ROUTE_FIELDS, sayPrompt } from '../_shared/travel.ts';
 
 const GOOGLE = { zh: 'zh-TW', en: 'en', ja: 'ja', ko: 'ko' };
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
     const user = await getUser(req, userClient(req)); if (!user) return json({ error: '請重新登入' }, 401);
     if (Number(req.headers.get('content-length') ?? 0) > 6_000_000) return json({ error: '照片太大，請靠近一點重拍' }, 413);
     const q = await req.json().catch(() => null), a = q?.action, maps = a === 'route' || a === 'place';
-    if (!maps && !['dishes', 'menu', 'say', 'entry'].includes(a)) return json({ error: '要求格式錯誤' }, 400);
+    if (!maps && !['dishes', 'menu', 'say', 'entry', 'air'].includes(a)) return json({ error: '要求格式錯誤' }, 400);
     const key = Deno.env.get('GOOGLE_MAPS_SERVER_KEY') ?? ''; if (maps && !key) return json({ error: '還沒設定地圖資料來源', code: 'not_configured' }, 501);
 
     // 先檢查內容,再扣次數
@@ -32,11 +32,12 @@ Deno.serve(async (req) => {
     if (a === 'route' && (!from || (!to && !name) || !Object.hasOwn(GMODE, String(q.mode)))) return json({ error: '缺少起點或終點' }, 400);
     if ((a === 'place' || a === 'dishes') && !name) return json({ error: '缺少店名' }, 400);
     if (a === 'say' && !said) return json({ error: '請輸入要說的話' }, 400);
+    if (a === 'air' && (!city || !name)) return json({ error: '缺少出發地或目的地' }, 400);
     if (a === 'entry' && !city) return json({ error: '缺少國家' }, 400);
     if (a === 'menu' && (typeof q.image !== 'string' || q.image.length < 100 || q.image.length > 5_600_000 || !/^[A-Za-z0-9+/=]+$/.test(q.image.slice(0, 200)) || !['image/jpeg', 'image/png', 'image/webp'].includes(q.type))) return json({ error: '照片讀不到，請重拍一次' }, 400);
 
     const ui: Lang = isLang(q.ui) ? q.ui : 'zh'; // 使用者的介面語言
-    const admin = adminClient(), kind = maps ? 'maps' : 'live', n = { route: 1, place: 4, dishes: 3, entry: 3, menu: 2, say: 1 }[a as string]!, rpc = async (fn: string, args: object) => { const r = await admin.rpc(fn, args); if (r.error) throw r.error; return r.data; };
+    const admin = adminClient(), kind = maps ? 'maps' : 'live', n = { route: 1, place: 4, dishes: 3, entry: 3, air: 3, menu: 2, say: 1 }[a as string]!, rpc = async (fn: string, args: object) => { const r = await admin.rpc(fn, args); if (r.error) throw r.error; return r.data; };
     // 一家店要向 Google 問四次、推薦餐點會上網查好幾次:照實際花費扣,個人與全站都有上限
     const ok = await rpc('spend', { p_user: user.id, p_kind: kind, p_n: n, p_user_limit: maps ? env('MAPS_DAILY_LIMIT', '200') : env('LIVE_DAILY_LIMIT', '90'), p_total_limit: maps ? env('MAPS_TOTAL_LIMIT', '2000') : env('LIVE_TOTAL_LIMIT', '3000') });
     if (ok !== 'ok') return json({ error: maps ? (ok === 'user' ? '今天的路線查詢次數已用完，請改用 Google 地圖' : '今天的路線查詢量已滿，請改用 Google 地圖') : ok === 'user' ? '今天的翻譯與推薦次數已用完，明天會重新計算' : '今天使用的人太多，翻譯與推薦暫停到明天', code: 'limit' }, 429);
@@ -60,7 +61,9 @@ Deno.serve(async (req) => {
     if (a === 'dishes') { const r = await askClaude(withLang(dishesPrompt(name, city, text(q.address, 120) || null), ui), 4); return json(cleanDishes(r.text, r.sources, true)); }
     if (a === 'menu') return json(cleanMenu((await askClaude(withLang(menuPrompt(q.image, q.type), ui))).text));
     if (a === 'say') return json(cleanSaid((await askClaude(withLang(sayPrompt(said, langName), ui))).text));
-    const r = await askClaude(withLang(entryPrompt(city, /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : null, ui), ui), 4); if (!r.sources.length) throw new Say('沒有查到官方資料，請直接看外交部網站', 502, 'no_source'); return json({ text: r.text.slice(0, 1500), sources: r.sources.slice(0, 6) });
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : null;
+    if (a === 'air') { const r = await askClaude(withLang(airPrompt(city, name, day), ui), 4); if (!r.sources.length) throw new Say('沒有查到航班資料，請直接看航空公司網站', 502, 'no_source'); return json({ text: r.text.slice(0, 1500), sources: r.sources.slice(0, 6) }); }
+    const r = await askClaude(withLang(entryPrompt(city, day, ui, q.pass === true), ui), 4); if (!r.sources.length) throw new Say('沒有查到官方資料，請直接看外交部網站', 502, 'no_source'); return json({ text: r.text.slice(0, 1500), sources: r.sources.slice(0, 6) });
   } catch (e) {
     if (e instanceof Say) { if (e.status >= 500 && refund) await refund(); return json({ error: e.message, code: e.code }, e.status); }
     console.error(e); if (refund && ((e instanceof AiError && e.refund) || (e as Error).name === 'TimeoutError')) await refund();

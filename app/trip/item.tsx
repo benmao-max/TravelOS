@@ -5,6 +5,9 @@ import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import MapPin from 'lucide-react-native/icons/map-pin';
 import { dateOfDay, shortDate, toHM, toMin } from '@core/dates.ts';
+import { tripOn } from '@core/route.ts';
+import { full } from '@/lib/trek.ts';
+import { tripAt } from '@core/route.ts';
 import { canEdit, type Item, type ItemData, type ItemKind, type Mode3 } from '@core/types.ts';
 import { findCity, placesOf } from '@/data/places.ts';
 import { blocksOf, dayItems, floorOf, isBlank, lenOf, nextSpot, startTime, wallsOf } from '@/lib/canvas.ts';
@@ -20,8 +23,8 @@ import { useBusy, useDirty } from '@/lib/useDirty';
 import { Btn, Card, Chips, Field, fixTime, Label, LinkBtn, M, Row, Screen, T, TimeField, useAsk } from '@/lib/ui';
 
 const TITLE: Partial<Record<ItemKind, string>> = { start: '出發', meet: '集合', split: '分頭行動', free: '自由活動' };
-const HOLD: Record<ItemKind, string> = { start: '例：從飯店出發', transport: '例：搭銀座線到澀谷', place: '例：淺草寺', meal: '例：壽司午餐', meet: '例：雷門前集合', split: '例：下午分頭逛', free: '例：回飯店休息', memo: '例：記得買 Suica' };
-const DUR: Partial<Record<ItemKind, string>> = { place: '60', meal: '60', transport: '30', meet: '10', split: '120', free: '60' };
+const HOLD: Record<ItemKind, string> = { start: '例：從飯店出發', transport: '例：搭銀座線到澀谷', place: '例：淺草寺', meal: '例：壽司午餐', meet: '例：雷門前集合', split: '例：下午分頭逛', free: '例：回飯店休息', stay: '例：上野的飯店', memo: '例：記得買 Suica' };
+const DUR: Partial<Record<ItemKind, string>> = { place: '60', meal: '60', transport: '30', meet: '10', split: '120', free: '60', stay: '30' };
 const lines = (s: string, n: number, len: number) => s.split('\n').map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, n);
 
 // base:打開設定頁時的內容。編輯到一半旅伴改了或移除了同一塊,畫面不會跳掉,存檔時再合併
@@ -47,9 +50,9 @@ export default function ItemForm() {
   if (!b || (p.id && !old)) return <Screen title="積木"><T>找不到這塊積木。</T></Screen>;
 
   if (!canEdit(b)) return <Screen title="積木"><T>你在這趟旅程只能看，不能修改。</T></Screen>;
-  const total = Math.max(dayOptions(b), d), city = findCity(b.trip.destination);
-  const place = (x: Item | null) => (x ? (hasPos(x) ? `${x.lat},${x.lng}` : ['start', 'free', 'split'].includes(x.kind) && !x.data?.address ? '' : `${b.trip.destination} ${x.data?.address ?? x.title}`) : '');
-  const canPin = ['start', 'place', 'meal', 'meet', 'free'].includes(kind), has = kind !== 'start' && kind !== 'memo';
+  const total = Math.max(dayOptions(b), d), spot = d === 1 && kind === 'start' && b.trip.origin ? tripAt(b.trip, full(b.trip.origin)) : tripOn(b.trip, d), city = findCity(spot.destination); // 那天在哪個城市;第一天的出發在家裡
+  const place = (x: Item | null) => (x ? (hasPos(x) ? `${x.lat},${x.lng}` : ['start', 'free', 'split', 'stay'].includes(x.kind) && !x.data?.address ? '' : `${spot.destination} ${x.data?.address ?? x.title}`) : '');
+  const canPin = ['start', 'place', 'meal', 'meet', 'free', 'stay'].includes(kind), has = kind !== 'start' && kind !== 'memo';
   const pickKind = (k: ItemKind) => { setKind(k); if (!title.trim() || title === tr(TITLE[kind])) setTitle(tr(TITLE[k] ?? '')); if (dur === (DUR[kind] ?? '')) setDur(DUR[k] ?? ''); };
 
   const save = () => guard(async () => {
@@ -63,6 +66,8 @@ export default function ItemForm() {
     setErr(e); if (Object.keys(e).length) return;
     const known = city && placesOf(city.name).find((x) => x.name === name || tr(x.name) === name), data: ItemData = {};
     if (canPin && pin.address.trim()) data.address = keep(pin.address.trim(), d0.address);
+    for (const k of ['leg', 'trek', 'sig', 'home', 'fly', 'land'] as const) if (d0[k] !== undefined && kind === old?.kind && d === old?.day_no && !(kind === 'stay' && (name !== old.title || pin.address.trim() !== (d0.address ?? '') || pin.lat !== old.lat))) (data as any)[k] = d0[k]; // 系統排的路程:改了內容還是同一段
+    if (d0.book && kind === old?.kind) data.book = true;
     if (hold && tm && !['meet', 'start'].includes(kind)) data.fixed = true;
     if (kind === 'transport') { data.mode = realMode; if (named) data.auto = true; if (line.trim()) data.line = keep(line.trim(), d0.line); }
     if (kind === 'place' || kind === 'meal') {
@@ -108,7 +113,7 @@ export default function ItemForm() {
         {groups.length < 3 && <Btn small kind="soft" title="再加一組" onPress={() => setGroups([...groups, { name: tx`${'ABC'[groups.length]} 組`, text: '' }])} />}<M style={{ marginVertical: 10 }}>後面接一塊「集合」積木，大家就知道何時何地會合。</M></>}
       <Field label={kind === 'memo' ? '內容（選填）' : '備註（選填）'} value={note} onChangeText={setNote} multiline maxLength={500} />
       {old && <Btn kind="bad" title="移除這塊積木" onPress={async () => { if (await ask({ title: tx`移除「${old.title}」？`, body: '回到畫布後可以按「收回」放回來。', yes: '移除', bad: true }) && await run(() => removeBlock(b.trip.id, old), '已移除')) router.back(); }} />}
-      {picking && <PinPicker city={b.trip.destination} home={whereIs(b.trip)} value={pin} near={prev ?? next} extra={b.items.filter(hasPos).map((i) => ({ name: i.title, lat: i.lat!, lng: i.lng! }))} onClose={() => setPicking(false)} onPick={(x) => { setCleared(false); setPin({ lat: x.lat, lng: x.lng, address: x.address }); if (!title.trim() && x.name) setTitle(x.name); setPicking(false); }} />}
+      {picking && <PinPicker city={spot.destination} home={whereIs(spot)} value={pin} near={prev ?? next} extra={b.items.filter(hasPos).map((i) => ({ name: i.title, lat: i.lat!, lng: i.lng! }))} onClose={() => setPicking(false)} onPick={(x) => { setCleared(false); setPin({ lat: x.lat, lng: x.lng, address: x.address }); if (!title.trim() && x.name) setTitle(x.name); setPicking(false); }} />}
     </Screen>
   );
 }

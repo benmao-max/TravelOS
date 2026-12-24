@@ -24,6 +24,22 @@ export function cnNum(s: string): number | null {
   return total + cur;
 }
 
+/** 從哪裡出發:「從高雄出發」「高雄出發」「人在高雄」「住高雄」 */
+function originOf(t: string): string | null {
+  const s = t.replace(/臺/g, '台'); for (const k of KNOWN) if (!COUNTRY.test(k) && new RegExp(`(?:從|由|自)\\s*${k}\\s*(?:出發|起飛|飛|搭|去|到)|(?:^|[，,。、\\s])${k}\\s*(?:出發|起飛)|(?:人在|我住|住在)\\s*${k}`).test(s)) return findCity(k)?.name ?? k; return null;
+}
+const LINK = new RegExp(`^[\\s，,]*(?:(?:玩|待|住|留)?\\s*${NUM}\\s*(?:天|日|晚|夜|泊)?(?:\\s*${NUM}\\s*(?:晚|夜))?)?[\\s，,]*(?:、|和|跟|與|及|還有|→|->|>|\\+|接著|然後|之後|最後|再|轉)*[\\s，,]*(?:去|到|飛|飛到|飛去|玩|前往|轉往|往)?[\\s，,]*$`);
+/** 一次去好幾個地方:「東京和首爾」「先去東京 3 天再到大阪 2 天」。中間要有連接的字,「北海道札幌」不算兩站 */
+function stopsIn(t: string): { name: string; nights: number | null }[] {
+  const s = t.replace(/臺/g, '台'), hits: { name: string; at: number; end: number }[] = []; let rest = s;
+  for (const k of KNOWN) { if (COUNTRY.test(k)) continue; rest = rest.replace(/^[a-z]/i.test(k) ? new RegExp(`\\b${k}\\b`, 'gi') : new RegExp(k, 'g'), (m, i: number) => {
+    const clause = rest.slice(Math.max(0, i - 6), i).split(/[，,。；;！!\s、和跟]/).pop()!, after = rest.slice(i + m.length, i + m.length + 4); if (!(/(不要去?|不去|不想去?|不是|去過|玩過|從|由|自|除了|住|人在)[^去飛]*$/.test(clause) || /^(出發|人|去過|玩過|已經|起飛)/.test(after))) hits.push({ name: findCity(m)?.name ?? m, at: i, end: i + m.length }); return '＿'.repeat(m.length); }); }
+  hits.sort((a, b) => a.at - b.at); let best: typeof hits = [], run: typeof hits = [];
+  for (const h of hits) { const p = run.at(-1), gap = p ? s.slice(p.end, h.at) : ''; if (p && gap && LINK.test(gap)) { if (p.name !== h.name) run.push(h); } else run = [h]; if (run.length > best.length) best = [...run]; }
+  if (best.length < 2) return []; const n = best.map((h, i) => { const m = s.slice(h.end, best[i + 1]?.at ?? h.end + 10).match(new RegExp(`^[\\s，,]*(?:玩|待|住|留)?\\s*(${NUM})\\s*(天|日|晚|夜|泊)`)); return m ? cnNum(m[1]) : null; });
+  if (n.slice(0, -1).every((x) => x === null)) n[n.length - 1] = null; // 「東京和首爾六天」是整趟六天
+  return best.map((h, i) => ({ name: h.name, nights: n[i] }));
+}
 const COUNTRY = /^(日本|韓國|泰國|越南|馬來西亞|菲律賓|法國|英國|義大利|德國|瑞士|西班牙|美國|加拿大|澳洲|紐西蘭|土耳其|台灣)$/;
 function destination(t: string): string | null {
   const hits: { name: string; v: number }[] = [];
@@ -121,10 +137,10 @@ const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const WORDS = new Set('nice bath reading split mobile cork tours of male van orange lens essen love food trip march may bali-hai'.split(' '));
 const WANT: [RegExp, string][] = [[/food|eat|restaurant|グルメ|食べ歩き|맛집|음식/i, '美食'], [/shopping|買い物|ショッピング|쇼핑/i, '購物'], [/museum|temple|shrine|histor|culture|文化|歴史|神社|문화|역사/i, '文化'], [/nature|hiking|自然|자연/i, '自然'], [/kids?\b|child|family|子ども|子供|子連れ|아이|가족/i, '親子'], [/parents|elderly|両親|シニア|부모님|어르신/i, '長輩'], [/wheelchair|車椅子|휠체어/i, '輪椅']];
 /** 句子裡認得的地名,從最長的開始比;「從哪裡出發」的不算 */
-function townsIn(t: string): { q: string; zh: string; v: number }[] {
-  const out: { q: string; zh: string; v: number }[] = [], add = (q: string, zh: string, at: number) => {
+function townsIn(t: string): { q: string; zh: string; v: number; at: number }[] {
+  const out: { q: string; zh: string; v: number; at: number }[] = [], add = (q: string, zh: string, at: number) => {
     const before = t.slice(Math.max(0, at - 14), at).toLowerCase(), after = t.slice(at + q.length, at + q.length + 4); let v = 0;
-    if (/\b(from|leaving|leave)\s+(the\s+)?$/.test(before) || /^\s*(から|より|発|에서|출발)/.test(after)) v -= 5; if (/\b(to|in|visit|visiting|around|explore)\s+(the\s+)?$/.test(before) || /^\s*(へ|に|行き|旅行|まで|로|으로|에(?!서)|여행)/.test(after)) v += 3; if (/^[A-Z]/.test(q)) v += 1; out.push({ q, zh, v: v - at / 1000 });
+    if (/\b(from|leaving|leave)\s+(the\s+)?$/.test(before) || /^\s*(から|より|発|에서|출발)/.test(after)) v -= 5; if (/\b(to|in|visit|visiting|around|explore)\s+(the\s+)?$/.test(before) || /^\s*(へ|に|行き|旅行|まで|로|으로|에(?!서)|여행)/.test(after)) v += 3; if (/^[A-Z]/.test(q)) v += 1; out.push({ q, zh, v: v - at / 1000, at });
   };
   for (const m of t.matchAll(/[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.-]*(?:\s+[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.-]*)*/g)) { const w = [...m[0].matchAll(/\S+/g)]; for (let i = 0; i < w.length; i++) for (let n = Math.min(4, w.length - i); n; n--) { const q = w.slice(i, i + n).map((x) => x[0]).join(' ').replace(/[.'’-]+$/, ''), zh = q.length > 2 && !WORDS.has(q) ? knownTown(q) : null; if (zh) { add(q, zh, m.index + w[i].index); i += n - 1; break; } } }
   for (const m of t.matchAll(/[\u3040-\u30ff\u4e00-\u9fff]{2,}|[\uac00-\ud7a3]{2,}/g)) for (let i = 0; i < m[0].length - 1; i++) for (let n = Math.min(12, m[0].length - i); n > 1; n--) { const q = m[0].slice(i, i + n), zh = knownTown(q); if (zh) { add(q, zh, m.index + i); i += n - 1; break; } }
@@ -132,10 +148,11 @@ function townsIn(t: string): { q: string; zh: string; v: number }[] {
 }
 /** 英、日、韓文的簡單句子(沒有 AI 時用):先換成中文寫法,再走同一套規則。看不懂就留空 */
 function foreign(text: string): string {
-  let t = text.normalize('NFKC'); const list = townsIn(t), to = list.find((x) => x.v > -4)?.zh ?? null; for (const x of list) t = t.replace(x.q, ' ');
+  let t = text.normalize('NFKC'); const list = townsIn(t), to = list.find((x) => x.v > -4)?.zh ?? null, home = list.find((x) => x.v <= -4)?.zh ?? null, row = list.filter((x) => x.v > -4).sort((a, b) => a.at - b.at);
+  const JOIN = /^[\s,、&+→>]*(?:(?:for\s+)?\d+\s*(?:days?|nights?|日間?|泊|박|일)\s*(?:in\s*)?)?(?:and|then|と|と、|から|그리고|와|과|하고|랑|에서)?[\s,、]*(?:then|to|and|in)?[\s,、]*(?:for\s+)?(?:\d+\s*(?:days?|nights?)\s*(?:in|to)?\s*)?$/i, many = row.length > 1 && row.every((x, i) => !i || JOIN.test(t.slice(row[i - 1].at + row[i - 1].q.length, x.at)) && t.slice(row[i - 1].at + row[i - 1].q.length, x.at).trim() !== '') ? [...new Set(row.map((x) => x.zh))] : []; for (const x of list) t = t.replace(x.q, ' ');
   t = t.replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?/gi, (_m, a, d) => `${MON.indexOf(a.toLowerCase().slice(0, 3)) + 1}/${d}`).replace(/(\d+)\s*(?:泊|박)\s*(\d+)\s*(?:日間?|일)/g, ' $2天 ').replace(/(\d+)\s*(?:泊|박|nights?)(?!\s*\d)/gi, (_m, n) => ` ${Number(n) + 1}天 `).replace(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, '$1/$2').replace(/(\d{1,2})月\s*(\d{1,2})日/g, '$1/$2');
   t = t.replace(/(\d)\s*(?:to|until|through|から|부터|まで)\s*(?=\d)(?!\d+\s*(?:天|days?|日間|일간))/gi, '$1到').replace(/(\d)\s*(?:から|부터|より|에)(?!\s*\d)/g, '$1 ').replace(/(\d+)\s*(?:days?|日間|일간)/gi, '$1天').replace(/(\d+)\s*(?:people|persons?|adults?|travell?ers?|人|名|명)/gi, '$1個人').replace(/\b(?:for|with)\s+two\b/gi, '2個人').replace(/(?<!NT)\$\s*[\d,.]+k?/gi, ' '); // 只寫 $ 分不出是哪國的錢,不要當成台幣
-  return `${to ? `去${to} ` : ''}${t} ${WANT.filter(([r]) => r.test(text)).map(([, w]) => w).join(' ')}`;
+  return `${home ? `從${home}出發，` : ''}${many.length > 1 ? `去${many.join('、')} ` : to ? `去${to} ` : ''}${t} ${WANT.filter(([r]) => r.test(text)).map(([, w]) => w).join(' ')}`;
 }
 export function parseOffline(text: string, today = todayStr()): TripDraft {
   if (lang() !== 'zh') text = foreign(text);
@@ -150,5 +167,9 @@ export function parseOffline(text: string, today = todayStr()): TripDraft {
   if (says(/好吃|吃貨|小吃|餐廳|拉麵|壽司/)) styles.push('美食');
   if (says(/逛街|血拼|買東西/)) styles.push('購物');
   if (says(/神社|寺廟|古蹟|博物館|歷史/)) styles.push('文化');
-  return cleanDraft({ destination: destination(t), depart_date: dep, return_date: ret, travelers: n, budget: budget(t, n), needs, styles }, today);
+  const stops = stopsIn(t), each = stops.length > 1 && dep && !ret && stops.every((s) => s.nights) ? addDays(dep, stops.reduce((a, s) => a + s.nights!, 0) - 1) : ret; // 每站都說了幾天,加起來就是回程
+  return cleanDraft({ origin: originOf(t), stops, destination: destination(t), depart_date: dep, return_date: each, travelers: n, budget: budget(t, n), needs, styles }, today);
 }
+const HAN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
+/** 話裡有沒有提到第幾天 */
+export const saysDay = (text: string, d: number) => new RegExp(`第\\s*(${d}${HAN[d] ? `|${HAN[d]}` : ''})\\s*天|\\bday\\s*${d}(?!\\d)|(^|\\D)${d}\\s*(日目|일째|일차)`, 'i').test(text) || (d === 1 && /(first|頭一)\s*(day|天)|初日|첫날/i.test(text)) || (d === 2 && /second day/i.test(text)) || (d === 3 && /third day/i.test(text));

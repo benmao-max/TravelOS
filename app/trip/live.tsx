@@ -28,6 +28,10 @@ import { isChinese, tongueOf } from '@/lib/locale.ts';
 import { BOOKING, iconOf } from '@/lib/meta';
 import { setDone } from '@/lib/canvasOps';
 import { repo } from '@/lib/repo';
+import { StayView } from '@/lib/live/StayView';
+import { hotelOn } from '@/lib/stay.ts';
+import { LegView } from '@/lib/live/LegView';
+import { placeAt } from '@/lib/trek.ts';
 import { useBundle, useStore } from '@/lib/store';
 import { useTeam } from '@/lib/team';
 import { takeJump } from '@/lib/today.ts';
@@ -55,7 +59,8 @@ export default function Live() {
   useEffect(() => { if (show !== 'pass' && show !== 'menu') return; const t = setTimeout(() => (show === 'pass' ? setPass(true) : setTalk(true)), Platform.OS === 'web' ? 0 : 650); return () => clearTimeout(t); }, [show]); // 示範旅途:等換頁動畫結束再打開,iPhone 才不會漏掉
   useEffect(() => { strip.current?.scrollTo({ x: Math.max(0, at * CHIP - Math.min(640, win.width) / 2 + CHIP / 2 + 12), animated: true }); body.current?.scrollTo({ y: 0, animated: false }); }, [key]);
   if (!b) return <Screen title="旅行模式"><Empty title="找不到這趟旅程" body="可能已經刪除了。"><Btn title="回到我的旅程" onPress={() => router.replace('/trips')} /></Empty></Screen>;
-  const id = b.trip.id, tongue = tongueOf(b.trip), back = () => (router.canGoBack() ? router.back() : router.replace(`/trip/${id}`)), total = dayCount(b), go = (k: number) => { const n = steps[k]; if (n) setPick({ day, key: n.key }); };
+  const id = b.trip.id, here = placeAt(b, day, steps, at), v: Bundle = here === b.trip ? b : { ...b, trip: here }, tongue = tongueOf(here), // here:這一步人在哪個城市。翻譯、票卡、地圖都照它,不是整趟旅程只有一個國家
+     back = () => (router.canGoBack() ? router.back() : router.replace(`/trip/${id}`)), total = dayCount(b), go = (k: number) => { const n = steps[k]; if (n) setPick({ day, key: n.key }); };
   const more = at + 1 < steps.length, todo = canEdit(b) && !!s?.item && !s.item.done && s.kind !== 'start', tomorrow = !more && !todo && day < total;
   const next = () => guard(async () => {
     if (tomorrow) return setPick({ day: day + 1, key: null });
@@ -78,17 +83,17 @@ export default function Live() {
           {x.item?.done && !on ? <Check size={20} color={c.ok} strokeWidth={2.6} /> : <I size={20} color={f} strokeWidth={2.3} />}<Text style={{ color: f, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{clockOf(x)}</Text>{x.key === autoKey && !on && <View style={{ position: 'absolute', top: 7, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: c.fill }} />}</Pressable>; })}
       </ScrollView></View>}
       {!s ? <><ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}><Empty title={tx`第 ${day} 天還沒有安排`} body="把積木排好，旅行模式就會一步一步帶你走。"><Btn title="打開排程畫布" onPress={() => router.push({ pathname: '/trip/canvas', params: { id, day: String(day) } })} /></Empty></ScrollView>{(away || tomorrow) && bar()}</>
-        : target ? <NavView key={key} trip={b.trip} to={target.to} from={target.from} mode={modeOf(s)} line={s.item?.data?.line} demo={isDemo(b)} play={show === 'walk'} bar={bar} onTap={() => setWallet('tap')} />
+        : target && (target.to || !s.item?.data?.leg) ? <NavView key={key} trip={here} to={target.to} from={target.from} mode={modeOf(s)} line={s.item?.data?.line} demo={isDemo(b)} play={show === 'walk'} bar={bar} onTap={() => setWallet('tap')} />
         : <><ScrollView ref={body} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 110 }}>
           {b.trip.depart_date && day !== (auto?.day ?? today) && <M style={{ marginBottom: 10, fontSize: 15 }}>{today ? tx`今天是第 ${today} 天，你正在看第 ${day} 天。` : '現在是預覽。出發後會照時間自動切到該做的那一步。'}</M>}
-          {s.kind === 'flight' ? <FlightView key={key} b={b} id={s.booking!.id} now={now} /> : s.kind === 'food' ? <FoodView key={key} b={b} s={s} tongue={tongue} order={order} onOrder={(l) => setOrders({ ...orders, [key]: l })} onGo={nav} /> : s.kind === 'hotel' ? <HotelView key={key} b={b} s={s} tongue={tongue} onGo={nav} /> : <StopView key={key} b={b} s={s} onGo={nav} />}
+          {s.kind === 'leg' ? <LegView key={key} b={b} s={s} /> : s.kind === 'flight' ? <FlightView key={key} b={v} day={day} id={s.booking!.id} now={now} /> : s.kind === 'food' ? <FoodView key={key} b={v} s={s} tongue={tongue} order={order} onOrder={(l) => setOrders({ ...orders, [key]: l })} onGo={nav} /> : s.kind === 'stay' ? (() => { const h = hotelOn(b, dateOf(b, s.day)); return h ? <HotelView key={key} b={v} s={{ ...s, booking: h, role: 'start' }} tongue={tongue} onGo={nav} /> : <StayView key={key} b={b} s={s} onGo={nav} />; })() : s.kind === 'hotel' ? <HotelView key={key} b={v} s={s} tongue={tongue} onGo={nav} /> : <StopView key={key} b={v} s={s} onGo={nav} />}
         </ScrollView>
-        {!isChinese(tongue) && s.kind !== 'flight' && <Pressable role="button" aria-label={tr('即時翻譯')} onPress={() => setTalk(true)} style={({ pressed }) => ({ position: 'absolute', right: 14, bottom: 88 + Math.max(ins.bottom, 10), flexDirection: 'row', alignItems: 'center', gap: 8, height: 58, borderRadius: 29, paddingHorizontal: 20, backgroundColor: c.night, transform: [{ scale: pressed ? 0.95 : 1 }], boxShadow: '0 6px 20px rgba(20,23,21,0.3)' })}><Languages size={23} color={c.onFill} strokeWidth={2.3} /><Text style={{ color: c.onFill, fontSize: 16, fontWeight: '800' }}>即時翻譯</Text></Pressable>}
+        {!isChinese(tongue) && s.kind !== 'flight' && s.kind !== 'leg' && <Pressable role="button" aria-label={tr('即時翻譯')} onPress={() => setTalk(true)} style={({ pressed }) => ({ position: 'absolute', right: 14, bottom: 88 + Math.max(ins.bottom, 10), flexDirection: 'row', alignItems: 'center', gap: 8, height: 58, borderRadius: 29, paddingHorizontal: 20, backgroundColor: c.night, transform: [{ scale: pressed ? 0.95 : 1 }], boxShadow: '0 6px 20px rgba(20,23,21,0.3)' })}><Languages size={23} color={c.onFill} strokeWidth={2.3} /><Text style={{ color: c.onFill, fontSize: 16, fontWeight: '800' }}>即時翻譯</Text></Pressable>}
         {bar()}</>}
     </View>
     {days && <Sheet title="看哪一天" onClose={() => setDays(false)}><View style={{ gap: 8 }}>{Array.from({ length: total }, (_, i) => i + 1).map((n) => <Btn key={n} kind={n === day ? 'main' : 'soft'} title={tx`第 ${n} 天${dateOf(b, n) ? tx`　${shortDate(dateOf(b, n)!)}` : ''}${n === today ? '　今天' : ''}`} onPress={() => { setPick(n === auto?.day ? null : { day: n, key: null }); setDays(false); }} />)}</View></Sheet>}
     {talk && <TranslateSheet tongue={tongue} order={order} onOrder={(l) => setOrders({ ...orders, [key]: l })} onClose={() => setTalk(false)} />}
-    {wallet && <PassSheet b={b} first={wallet} onClose={() => setWallet(null)} />}{pass && <FirstPass b={b} onClose={() => setPass(false)} />}
+    {wallet && <PassSheet b={v} first={wallet} onClose={() => setWallet(null)} />}{pass && <FirstPass b={v} onClose={() => setPass(false)} />}
     <Coach id="live" hold={!s || days || talk || !!wallet} hints={[{ at: top, text: '今天的每一步都在這裡，時間到了會自己往前。點任何一格可以先看。' }, { at: foot, text: '做完這一步就按這裡，換到下一步。', round: 32 }]} />
   </View></HoldCtx.Provider>;
 }

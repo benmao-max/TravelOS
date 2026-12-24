@@ -21,7 +21,7 @@ export function StopView({ b, s, onGo }: { b: Bundle; s: Step; onGo: () => void 
     {x && <PassBtn b={b} x={x} main />}
     {x?.confirmation_code && <Btn kind="soft" icon={CopyI} title={tx`訂位代號 ${x.confirmation_code}`} onPress={() => copy(x.confirmation_code!)} style={{ marginBottom: 12 }} />}
     {stop && s.kind !== 'start' && <Row style={{ marginBottom: 14 }}><Btn style={{ flex: 1 }} title={x?.type === 'train' ? '導航到車站' : '怎麼去'} onPress={onGo} /><LinkBtn style={{ flex: 1 }} title="Google 地圖" url={stop.lat !== null ? `https://www.google.com/maps/search/?api=1&query=${stop.lat},${stop.lng}` : mapSearch(stop.address ?? stop.name, b.trip.destination)} /></Row>}
-    {i && <Card>{empty ? <T style={{ color: c.mu }}>還沒有攻略或待辦。在排程裡點這塊積木就能補上。</T> : <ItemBody b={b} i={i} bare />}</Card>}
+    {i && <Card>{empty ? <T style={{ color: c.mu }}>{i.data?.leg && ['前往市區', '前往飯店'].includes(i.title) ? '記錄住宿之後，這裡會直接帶你到飯店。' : i.data?.leg && i.title === '回家' ? '回家的路上慢慢來，這趟旅程到這裡結束。' : '還沒有攻略或待辦。在排程裡點這塊積木就能補上。'}</T> : <ItemBody b={b} i={i} bare />}</Card>}
     {(x || canEdit(b)) && <Btn kind="text" small title={x ? '開啟訂單' : '修改這塊積木'} onPress={() => router.push(x ? { pathname: '/booking/form', params: { trip: b.trip.id, id: x.id } } : { pathname: '/trip/item', params: { trip: b.trip.id, id: i!.id } })} />}
   </View>;
 }

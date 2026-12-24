@@ -7,8 +7,14 @@ import { chatPrompt, guidePrompt, parsePrompt, planPrompt, withLang, type Prompt
 import { cleanDraft, cleanPlan, extractJson } from '@core/validate.ts';
 import type { Bundle, Message, Plan, TripDraft } from '@core/types.ts';
 import { guideOf, type Mission } from './missions';
-import { parseOffline } from './parse';
+import { parseOffline, saysDay } from './parse';
+import { handsOf } from '@core/memory.ts';
+import { waysText } from './ways.ts';
+import { freeDays } from './free.ts';
+import { keepHands, missing } from './memory.ts';
 import { planOffline } from './planner';
+import { addStays } from './stay.ts';
+import { addTreks } from './trek.ts';
 import { demoOn } from './demo/state';
 import { online, supabase } from './supabase';
 
@@ -58,10 +64,17 @@ export async function parseTrip(text: string, allow = true): Promise<{ draft: Tr
   } catch (e) { console.warn('parse fallback', e); } // 解析失敗就用內建規則，使用者下一步本來就會核對
   return { draft: parseOffline(text, today), source: 'rules' };
 }
-export async function makePlan(b: Bundle, instruction?: string, allow = true): Promise<{ plan: Plan; source: Source }> {
-  if (allow && online()) return { plan: await cloud({ action: 'plan', trip_id: b.trip.id, text: instruction }), source: 'ai' };
-  if (allow && (await getSample())) return { plan: cleanPlan(extractJson(await web(planPrompt(b, todayStr(), instruction))), tripDays(b.trip) ?? 3), source: 'ai' };
-  return { plan: planOffline(b), source: 'rules' };
+/** text:這次的調整要求(含目前草稿);always:每趟都照做的習慣。missed:記得要留、但這份草稿放不進去的積木 */
+export type Made = { plan: Plan; source: Source; missed: string[] };
+export async function makePlan(b: Bundle, o: { text?: string; said?: string; always?: string[]; freed?: string[] } = {}, allow = true): Promise<Made> {
+  const days = tripDays(b.trip) ?? 3, h = handsOf(b, days), always = o.always ?? [];
+  const settle = (p: Plan): Made => { // AI 沒照記得的做就補正。這次明確要改的(AI 列出來,或話裡直接提到名字)不補
+    const free = (t: string) => !!o.text && (!!p.change?.includes(t) || !!o.freed?.includes(t) || !!o.said?.includes(t) || !!o.said?.includes(tr(t)));
+    const plan = addStays(b, { ...p, ...addTreks(b, keepHands(p, h, days, { loose: (d) => !!o.text && saysDay(o.said ?? '', d), free })) }); return { plan, source: 'ai', missed: missing(plan, h, free) };
+  };
+  if (allow && online()) return settle(await cloud<Plan>({ action: 'plan', trip_id: b.trip.id, text: o.text, free: freeDays(b), always, ways: waysText(b) }));
+  if (allow && (await getSample())) return settle(cleanPlan(extractJson(await web(planPrompt(b, todayStr(), o.text, freeDays(b), always, waysText(b)))), days));
+  const plan = addStays(b, planOffline(b)); return { plan, source: 'rules', missed: missing(plan, h) };
 }
 export async function explain(b: Bundle, step: Mission | null, phase: string, allow = true): Promise<string> {
   if (allow && online()) return (await cloud<{ text: string }>({ action: 'guide', trip_id: b.trip.id, step: step && { title: step.title, why: step.why }, phase })).text;
@@ -69,8 +82,8 @@ export async function explain(b: Bundle, step: Mission | null, phase: string, al
   return tr(step?.why ?? '目前沒有需要處理的事。');
 }
 export async function chat(b: Bundle, history: Message[], text: string, allow = true): Promise<{ text: string; source: Source }> {
-  if (allow && online()) return { text: (await cloud<{ text: string }>({ action: 'chat', trip_id: b.trip.id, text, history: history.map(({ role, content }) => ({ role, content })) })).text, source: 'ai' };
-  if (allow && (await getSample())) return { text: await web(chatPrompt(b, todayStr(), history, text)), source: 'ai' };
+  if (allow && online()) return { text: (await cloud<{ text: string }>({ action: 'chat', trip_id: b.trip.id, text, ways: waysText(b), history: history.map(({ role, content }) => ({ role, content })) })).text, source: 'ai' };
+  if (allow && (await getSample())) return { text: await web(chatPrompt(b, todayStr(), history, text, waysText(b))), source: 'ai' };
   const g = guideOf(b);
   const rest = g.visible.filter((m) => !m.done).map((m) => `・${tr(m.title)}`).join('\n');
   return { text: tx`目前沒有使用 AI，先用內建規則回答。\n${g.next ? tx`現在最重要的是「${g.next.title}」。${g.next.why}\n\n還沒完成：\n${rest}` : '這個階段該做的都完成了。'}`, source: 'rules' };

@@ -39,10 +39,11 @@ export const KIND: Record<ItemKind, { name: string; icon: IconT; color: string; 
   meal: { name: '用餐', icon: Food, color: '#E6BC8A', hint: '餐廳與想吃的' },
   meet: { name: '集合', icon: Users, color: '#E5AFBB', hint: '時間、地點、點名' },
   split: { name: '分頭行動', icon: Split, color: '#C1B6DF', hint: '各組自己的行程' },
+  stay: { name: '住宿', icon: Bed, color: '#B7C4E8', hint: '每晚住哪裡' },
   free: { name: '自由活動', icon: Coffee, color: '#C2CBC2', hint: '留白與休息' },
   memo: { name: '備忘', icon: Note, color: '#E5D9AC', hint: '不佔時間的提醒' },
 };
-const BY: Record<Mode3, IconT> = { walk: Walk, metro: Train, train: Train, bus: Bus, taxi: Car, drive: Car, bike: Bike, ferry: Ship };
+const BY: Record<Mode3, IconT> = { walk: Walk, metro: Train, train: Train, bus: Bus, taxi: Car, drive: Car, bike: Bike, ferry: Ship, plane: Plane };
 /** 積木的圖示:交通依乘坐工具換圖 */
 export const iconOf = (i: { kind: ItemKind; data?: ItemData | null }): IconT => (i.kind === 'transport' && i.data?.mode ? BY[i.data.mode] : KIND[i.kind].icon);
 export const KINDS = Object.keys(KIND) as ItemKind[];

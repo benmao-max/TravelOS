@@ -12,7 +12,7 @@ export type Call = { key: string; n: number; step: Step; name: string; time: str
 export function callsOf(b: Bundle, day: number): Call[] {
   const out: Call[] = [];
   for (const step of stepsOf(b, day)) {
-    if (step.kind === 'move') continue; const raw = stopOf(step), p = raw && !raw.away ? pinned(b, raw) : null, lat = p?.lat ?? null, lng = p?.lng ?? null, last = out.at(-1);
+    if (step.kind === 'move' || step.kind === 'leg' || step.item?.data?.home) continue; const raw = stopOf(step), p = raw && !raw.away ? pinned(b, raw) : null, lat = p?.lat ?? null, lng = p?.lng ?? null, last = out.at(-1);
     if (last && lat !== null && last.lat !== null && km({ lat, lng: lng! }, { lat: last.lat, lng: last.lng! }) < 0.03 && step.kind === 'start') continue;
     out.push({ key: step.key, n: out.length + 1, step, name: step.title, time: clockOf(step), lat, lng, done: !!step.item?.done });
   }

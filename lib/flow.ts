@@ -1,6 +1,7 @@
 // 積木流程的規則:時間自動接續、交通粗估、集合訊息、航班編號。全部是純函式,方便測試。
 import { tr, tx } from './i18n.ts';
 import { shortDate, dateOfDay, toHM, toMin } from '@core/dates.ts';
+import { tripOn } from '@core/route.ts';
 import { activeBookings, type Bundle, type Group, type Item, type Mode3 } from '@core/types.ts';
 import { legsOf } from './legs.ts';
 import { itemsOf, km } from './timeline.ts';
@@ -9,7 +10,7 @@ export const MODE: Record<Mode3, { name: string; verb: string; kmh: number; wait
   walk: { name: '步行', verb: '步行到', kmh: 4.5, wait: 0, google: 'walking' }, metro: { name: '地鐵', verb: '搭地鐵到', kmh: 28, wait: 8, google: 'transit' },
   train: { name: '火車', verb: '搭火車到', kmh: 60, wait: 12, google: 'transit' }, bus: { name: '公車', verb: '搭公車到', kmh: 16, wait: 8, google: 'transit' },
   taxi: { name: '計程車', verb: '搭計程車到', kmh: 24, wait: 5, google: 'driving' }, drive: { name: '開車', verb: '開車到', kmh: 28, wait: 5, google: 'driving' },
-  bike: { name: '單車', verb: '騎車到', kmh: 13, wait: 2, google: 'bicycling' }, ferry: { name: '船', verb: '搭船到', kmh: 25, wait: 15, google: 'transit' },
+  bike: { name: '單車', verb: '騎車到', kmh: 13, wait: 2, google: 'bicycling' }, ferry: { name: '船', verb: '搭船到', kmh: 25, wait: 15, google: 'transit' }, plane: { name: '飛機', verb: '搭飛機到', kmh: 800, wait: 40, google: 'transit' },
 };
 type Pos = { lat: number | null; lng: number | null };
 export const hasPos = (x: Pos | null | undefined): x is { lat: number; lng: number } => !!x && x.lat !== null && x.lng !== null;
@@ -39,7 +40,7 @@ export function cascade(b: Bundle, day: number, list: Item[] = itemsOf(b, day)):
   const date = dateOfDay(b.trip.depart_date, day), { arrive, out, back } = legsOf(b), legs = new Set([...out, ...back].map((x) => x.id)), busy: [number, number][] = [];
   if (date) for (const x of activeBookings(b.bookings)) {
     if (x.off || !x.start_local || x.start_local.slice(0, 10) !== date || legs.has(x.id) || ['hotel', 'car', 'other'].includes(x.type)) continue;
-    const s = toMin(x.start_local.slice(11)); busy.push([s, x.end_local?.slice(0, 10) === date ? Math.max(s + 5, toMin(x.end_local.slice(11))) : s + 90]);
+    const s = toMin(x.start_local.slice(11)); busy.push([s, x.end_local && x.end_local < x.start_local ? 1440 : x.end_local?.slice(0, 10) === date ? Math.max(s + 5, toMin(x.end_local.slice(11))) : s + 90]);
   }
   const lenOf = (i: Item) => (i.kind === 'start' || i.kind === 'memo' ? 0 : i.duration_min ?? (i.kind === 'meet' ? 10 : 60));
   const start = list.find((i) => i.kind === 'start' && (i.data?.want ?? i.start_time)), free = list.filter((i) => i.kind !== 'memo' && i.kind !== 'start' && !isFixed(i) && i.kind !== 'meet').flatMap((i) => i.data?.want ?? i.start_time ?? []).sort();
@@ -97,7 +98,7 @@ export const stepsText = (g: Group) => g.steps.map((s) => (s.time ? `${s.time} $
 
 /** 貼到 LINE 群組的集合訊息 */
 export function meetText(b: Bundle, i: Item): string {
-  const d = dateOfDay(b.trip.depart_date, i.day_no), q = hasPos(i) ? `${i.lat},${i.lng}` : encodeURIComponent(`${b.trip.destination} ${i.data?.address || i.title}`);
+  const d = dateOfDay(b.trip.depart_date, i.day_no), q = hasPos(i) ? `${i.lat},${i.lng}` : encodeURIComponent(`${tripOn(b.trip, i.day_no).destination} ${i.data?.address || i.title}`);
   return [tx`【集合】${i.title}`, tx`時間：${d ? shortDate(d) + ' ' : ''}${i.start_time ?? '待定'}`, i.data?.address ? tx`地點：${i.data.address}` : null, i.note ? tx`備註：${i.note}` : null,
     tx`地圖：${`https://www.google.com/maps/search/?api=1&query=${q}`}`].filter(Boolean).join('\n');
 }

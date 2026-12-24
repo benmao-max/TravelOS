@@ -1,6 +1,6 @@
 // 排程畫布:左側是 30 分鐘刻度,積木自由拖動,靠近別塊的上下緣會吸住並扣上。旁邊只有「收回」與「排程」。
 import { Text } from '@/lib/Txt';
-import { tr, tx } from '@/lib/i18n.ts';
+import { townIn, tr, tx } from '@/lib/i18n.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -12,14 +12,15 @@ import Alert from 'lucide-react-native/icons/triangle-alert';
 import Bot from 'lucide-react-native/icons/bot';
 import Cal from 'lucide-react-native/icons/calendar-days';
 import Mark from 'lucide-react-native/icons/bookmark';
+import { isMulti, stopOn, tripOn } from '@core/route.ts';
 import { dayDiff, nowLocal, shortDate, todayStr, toHM, toMin } from '@core/dates.ts';
 import { canEdit, type Bundle, type Item, type ItemKind } from '@core/types.ts';
 import { act } from '@/lib/acts.ts';
 import { badgesOf, BlockSheet, MineSheet, Mini } from '@/lib/Blocks';
 import { SmoothBtn } from '@/lib/SmoothBtn';
 import { Brick, TAB } from '@/lib/Brick';
-import { blocksOf, DAY, dayItems, highest, isBlank, joined, landAt, lanes, moveTo, range, SLOT, snapTo, stackOf, tight, tooLate, toItems, wallsOf, type Block, type Wall } from '@/lib/canvas.ts';
-import { commitItems, fromTemplate, FULL, markAdded, newId, peekAdded, queued, saveBlock, solid, undo, useLastStep } from '@/lib/canvasOps';
+import { blocksOf, DAY, dayItems, flight, highest, isBlank, joined, landAt, lanes, moveTo, range, SLOT, snapTo, stackOf, tight, tooLate, toItems, wallsOf, type Block, type Wall } from '@/lib/canvas.ts';
+import { commitItems, fromTemplate, FULL, markAdded, newId, peekAdded, putStays, queued, relayTreks, saveBlock, solid, undo, useLastStep } from '@/lib/canvasOps';
 import { Coach, type Anchor } from '@/lib/Coach';
 import { FlightPanel } from '@/lib/Flight';
 import { STATE_NAME } from '@/lib/flightApi';
@@ -30,8 +31,11 @@ import { useBundle, useStore } from '@/lib/store';
 import { Faces, useTeam } from '@/lib/team';
 import { TeamSheet } from '@/lib/TeamSheet';
 import { buildDays, dayOptions, itemsOf } from '@/lib/timeline';
+import { bare, staleStays } from '@/lib/stay.ts';
+import { staleTreks } from '@/lib/trek.ts';
+import ListIcon from 'lucide-react-native/icons/list-checks';
 import { hush, tapAllowed } from '@/lib/useDirty';
-import { B, Btn, Chips, Empty, LinkBtn, M, Screen, Sheet, T, TopBar, useC, useToast, type IconT } from '@/lib/ui';
+import { B, Btn, Chips, Empty, IconBtn, LinkBtn, M, Row, Screen, Sheet, T, TopBar, useC, useToast, type IconT } from '@/lib/ui';
 
 const SLOT_H = 64, PX = SLOT_H / SLOT, RULER = 60, RAIL = 88, PAD = 76, START_H = 54, MIN_H = 24, NEAR = 22; // NEAR:幾個像素內會吸住
 const yOf = (m: number) => PAD + m * PX, hOf = (x: { from: number; to: number }) => Math.max(MIN_H, (x.to - x.from) * PX - 2);
@@ -41,17 +45,21 @@ const web = Platform.OS === 'web';
 export default function CanvasScreen() {
   const p = useLocalSearchParams<{ id: string; day?: string; fresh?: string }>(), b = useBundle(p.id), router = useRouter(), c = useC();
   const total = b ? (b.trip.depart_date ? buildDays(b).length : dayOptions(b)) : 1, now = b?.trip.depart_date ? dayDiff(b.trip.depart_date, todayStr()) + 1 : 1;
-  const [day, setDay] = useState(() => Number(p.day) || b?.items.find((i) => i.id === peekAdded())?.day_no || (now >= 1 && now <= total ? now : 1)), n = Math.min(day, total), [team, setTeam] = useState(false);
+  const [day, setDay] = useState(() => Number(p.day) || b?.items.find((i) => i.id === peekAdded())?.day_no || (now >= 1 && now <= total ? now : 1)), n = Math.min(day, total), [team, setTeam] = useState(false), { run } = useStore(), fixed = useRef(false);
+  const old = !!b && now < 1 && canEdit(b) && (staleTreks(b) || staleStays(b));
+  useEffect(() => { if (old && !fixed.current) { fixed.current = true; run(() => relayTreks(p.id)); } }, [old, p.id, run]); // 航線資料更新過:還沒出發的旅程照新的重估,使用者自己排的時間不動
   if (!b) return <Screen title="排程"><Empty title="找不到這趟旅程" body="可能已經刪除了。"><Btn title="回到我的旅程" onPress={() => router.replace('/trips')} /></Empty></Screen>;
   const back = () => (p.fresh || !router.canGoBack() ? router.dismissTo({ pathname: '/trip/[id]', params: { id: b.trip.id, tab: p.fresh === 'plan' ? 'plan' : 'next' } }) : router.back());
   const days = buildDays(b, b.trip.depart_date ? 1 : dayOptions(b));
   return <View style={{ flex: 1, backgroundColor: c.bg }}>
-    <TopBar title={b.trip.title} onBack={back} right={b.share ? <Faces b={b} onPress={() => setTeam(true)} /> : null} />{team && <TeamSheet b={b} onClose={() => setTeam(false)} />}
-    {days.length > 1 && <View style={{ width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16 }}><Chips scroll label="選擇日期" items={days.map((d) => [String(d.day_no), tx`第 ${d.day_no} 天${d.date ? ` ${shortDate(d.date)}` : ''}`] as const)} value={String(n)} onChange={(v) => setDay(Number(v))} /></View>}
+    <TopBar title={b.trip.title} onBack={back} right={<Row style={{ gap: 6 }}>{b.items.length > 0 && <IconBtn round icon={ListIcon} label="出發前清單" color={c.ink} onPress={() => router.push({ pathname: '/trip/checklist', params: { id: b.trip.id } })} />}{b.share ? <Faces b={b} onPress={() => setTeam(true)} /> : null}</Row>} />{team && <TeamSheet b={b} onClose={() => setTeam(false)} />}
+    {days.length > 1 && <View style={{ width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16 }}><Chips scroll label="選擇日期" items={days.map((d) => [String(d.day_no), tx`第 ${d.day_no} 天${d.date ? ` ${shortDate(d.date)}` : ''}${isMulti(b.trip) ? ` ${cityOf(b, d.day_no)}` : ''}`] as const)} value={String(n)} onChange={(v) => setDay(Number(v))} /></View>}
     <DayCanvas key={n} b={b} n={n} onDay={setDay} warnings={days.find((d) => d.day_no === n)?.warnings ?? []} today={days.find((d) => d.day_no === n)?.date === todayStr()} />
   </View>;
 }
 
+/** 好幾站時,日期旁邊寫那天在哪個城市 */
+const cityOf = (b: Bundle, day: number) => { const s = stopOn(b.trip, day); return townIn(s.name, s.country); };
 type Fx = { id: number; y: number; phase: 'near' | 'click' };
 function DayCanvas({ b, n, onDay, warnings, today }: { b: Bundle; n: number; onDay: (n: number) => void; warnings: string[]; today: boolean }) {
   const c = useC(), ins = useSafeAreaInsets(), router = useRouter(), toast = useToast(), { run } = useStore(), width = Math.min(640, useWindowDimensions().width), can = canEdit(b), W = width - RULER - (can ? RAIL : 14);
@@ -186,9 +194,9 @@ function DayCanvas({ b, n, onDay, warnings, today }: { b: Bundle; n: number; onD
     </View>}
     {box && <Sheet title="選一塊積木" onClose={() => setBox(false)}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{KINDS.filter((k) => k !== 'start' || !blocks.some((x) => isBlank(x.id))).map((k) => <Tile key={k} kind={k} onPress={(e) => add(k, e)} />)}</View>
-      <View style={{ gap: 8, marginTop: 16 }}><SmoothBtn b={b} day={n} onDone={() => setBox(false)} /><Btn kind="soft" icon={Mark} title="我的積木" onPress={() => { setBox(false); setTimeout(() => setMine(true), Platform.OS === 'ios' ? 420 : 0); }} /><Btn kind="soft" icon={Bot} title="請 AI 排一份" onPress={() => { setBox(false); router.push({ pathname: '/trip/plan', params: { id: b.trip.id } }); }} /></View>
+      <View style={{ gap: 8, marginTop: 16 }}><SmoothBtn b={b} day={n} onDone={() => setBox(false)} />{bare(b) > 0 && <Btn kind="soft" icon={KIND.stay.icon} title={tx`放進每晚住宿（${bare(b)} 晚）`} onPress={() => { setBox(false); run(() => putStays(b.trip.id), '每晚的住宿放好了'); }} />}<Btn kind="soft" icon={Mark} title="我的積木" onPress={() => { setBox(false); setTimeout(() => setMine(true), Platform.OS === 'ios' ? 420 : 0); }} /><Btn kind="soft" icon={Bot} title="請 AI 排一份" onPress={() => { setBox(false); router.push({ pathname: '/trip/plan', params: { id: b.trip.id } }); }} /></View>
     </Sheet>}
-    {mine && <MineSheet city={b.trip.destination} onClose={() => setMine(false)} onPick={(t) => { setMine(false); run(() => saveBlock(b.trip.id, { ...fromTemplate(t), id: newId(), trip_id: b.trip.id, day_no: n, sort_order: list.length }, null), tx`已加入「${t.title}」`).then((ok) => { if (ok) { wait.current = peekAdded(); setDrop((v) => v + 1); } }); }} />}
+    {mine && <MineSheet city={tripOn(b.trip, n).destination} onClose={() => setMine(false)} onPick={(t) => { setMine(false); run(() => saveBlock(b.trip.id, { ...fromTemplate(t), id: newId(), trip_id: b.trip.id, day_no: n, sort_order: list.length }, null), tx`已加入「${t.title}」`).then((ok) => { if (ok) { wait.current = peekAdded(); setDrop((v) => v + 1); } }); }} />}
     {notes && <Sheet title="要留意的地方" onClose={() => setNotes(false)}>{warn.map((w) => <T key={w} style={{ marginBottom: 12 }}>{w}</T>)}</Sheet>}
     {sel && !isBlank(sel.id) && <BlockSheet b={b} i={sel} at={blocks.find((x) => x.id === sel.id) ?? null} onClose={() => setOpen(null)} {...(can ? { onEdit: async () => { setOpen(null); await ready(); router.push({ pathname: '/trip/item', params: { trip: b.trip.id, id: sel.id } }); }, onNudge: (m) => nudge(sel.id, m), onJoin: above(sel.id) ? () => { if (place(stackOf(blocks, sel.id), above(sel.id)!.to, sel.title)) buzz.click(); } : null, onRemove: () => remove(sel) } : null)} />}
     {wall && <Sheet title={wall.booking.title} onClose={() => setOpen(null)}>
@@ -222,7 +230,7 @@ function Face({ icon: I, title, sub, where, h, w, badges, end }: { icon: IconT; 
   return <View style={{ flex: 1, paddingHorizontal: w < 64 ? 5 : slim ? 9 : 12, paddingTop: 11, paddingBottom: 6, overflow: 'hidden' }}>
     <View style={{ flexDirection: 'row', gap: 7 }}><View style={{ paddingTop: 2 }}><I size={18} color={BLOCK_INK} strokeWidth={2.4} /></View><Text numberOfLines={h > 110 ? 2 : 1} style={[line, { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700' }]}>{title}</Text></View>
     <Text numberOfLines={1} style={[line, { fontSize: w < 64 ? 13 : 14, lineHeight: 20, marginLeft: slim ? 0 : 25 }]}>{slim ? sub.slice(0, 5) : sub}</Text>
-    {where && h > 78 ? <Text numberOfLines={h > 140 ? 2 : 1} style={[line, { fontSize: 14, lineHeight: 20, marginLeft: slim ? 0 : 25 }]}>{where}</Text> : null}
+    {where && h > 78 ? <Text numberOfLines={h > 100 ? 2 : 1} style={[line, { fontSize: 14, lineHeight: 20, marginLeft: slim ? 0 : 25 }]}>{where}</Text> : null}
     {h > (where ? 112 : 92) && !slim && badges ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginLeft: 25, marginTop: 6 }}>{badges}</View> : null}
     {end && h > 150 ? <Text style={[line, { position: 'absolute', left: 37, bottom: 10, fontSize: 14, fontWeight: '700' }]}>{end}</Text> : null}
   </View>;
@@ -240,10 +248,10 @@ function BlockView({ x, at, left, w, top, drop, glide, still, pos, lit, dim, cov
   const badges = badgesOf(i), place = i.data?.address ?? i.area, where = place && place !== i.title ? place : i.kind === 'transport' ? i.data?.line : null;
   // 只能看的人:點一下看內容,手指滑過積木時照常捲動
   const touch = pan ?? { onStartShouldSetResponder: () => true, onResponderTerminationRequest: () => true, onResponderRelease: onOpen };
-  return <Animated.View {...touch} accessible role="button" tabIndex={0} aria-label={tx`積木 ${i.title}`} accessibilityValue={{ text: range(x.from, x.to) }} accessibilityHint={tr(pan ? '點一下看內容，按住拖動可以改時間' : '點一下看內容')} onAccessibilityTap={onOpen} {...(web ? { onKeyDown: (e: any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } } : null)}
+  return <Animated.View {...touch} accessible role="button" tabIndex={0} aria-label={tx`積木 ${i.title}`} accessibilityValue={{ text: flight(i) ?? range(x.from, x.to) }} accessibilityHint={tr(pan ? '點一下看內容，按住拖動可以改時間' : '點一下看內容')} onAccessibilityTap={onOpen} {...(web ? { onKeyDown: (e: any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } } : null)}
     style={[{ position: 'absolute', left, top, width: w, height: h, zIndex: z, opacity: dim ? 0.45 : i.done ? 0.6 : 1, transform: [...(pos ? [{ translateX: pos.x }, { translateY: pos.y }] : []), { translateX: off.x }, { translateY: off.y }, { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.035] }) }] }, web ? ({ touchAction: pan ? 'none' : 'auto', userSelect: 'none', cursor: !pan ? 'pointer' : held ? 'grabbing' : 'grab' } as object) : null]}>
     <Brick w={w} h={h} color={KIND[i.kind].color} stroke={lit ? c.ink : undefined} notch={!start} />
-    <View pointerEvents="none" style={{ flex: 1, paddingTop: cover }}><Face icon={iconOf(i)} title={i.title} sub={range(at, at + x.to - x.from)} where={where} w={w} h={h - cover} badges={badges.length ? badges.slice(0, 3).map((y) => <Mini key={y.text} {...y} />) : null} /></View>
+    <View pointerEvents="none" style={{ flex: 1, paddingTop: cover }}><Face icon={iconOf(i)} title={i.title} sub={flight(i) ? tx`${toHM(at)} 出發` : range(at, at + x.to - x.from)} where={at === x.from ? flight(i) ?? where : where} w={w} h={h - cover} badges={badges.length ? badges.slice(0, 3).map((y) => <Mini key={y.text} {...y} />) : null} /></View>
   </Animated.View>;
 }
 function WallBlock({ x, left, w, onPress }: { x: Wall; left: number; w: number; onPress: () => void }) {

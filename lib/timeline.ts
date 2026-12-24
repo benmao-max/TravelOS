@@ -1,6 +1,8 @@
 // 行程與訂單合併成同一條時間軸，並檢查衝突。訂單只存在 bookings，不複製進行程，所以永遠同步。
 import { tx } from './i18n.ts';
 import { dateOfDay, toHM, toMin, tripDays } from '@core/dates.ts';
+import { stopDays } from '@core/route.ts';
+import { airIssues } from './airCheck.ts';
 import { legsOf, plusMin } from './legs.ts';
 import { activeBookings, type Booking, type Bundle, type Item, type LiveBooking } from '@core/types.ts';
 
@@ -19,7 +21,7 @@ export const itemsOf = (b: Bundle, day: number) => b.items.filter((i) => i.day_n
 export function dayCount(b: Bundle) {
   const n = tripDays(b.trip);
   // 沒設日期時，用現有行程的最大天數（至少 1 天）
-  return n ?? Math.max(1, ...b.items.map((i) => i.day_no), ...b.days.map((d) => d.day_no));
+  return n ?? Math.max(1, stopDays(b.trip), ...b.items.map((i) => i.day_no), ...b.days.map((d) => d.day_no));
 }
 
 export function buildDays(b: Bundle, atLeast = 1): DayView[] {
@@ -50,10 +52,10 @@ type Span = { name: string; from: number; to: number; fixed: boolean; leg?: bool
 const DEFAULT_MIN: Partial<Record<Booking['type'], number>> = { restaurant: 90, ticket: 90, train: 60, flight: 120 };
 
 export function conflicts(b: Bundle, day: number, date: string, bookings: LiveBooking[]): string[] {
-  const out: string[] = [];
+  const out: string[] = airIssues(b, day, date);
   const spans: Span[] = [];
   const l0 = legsOf(b), legIds = new Set([...l0.out, ...l0.back].map((x) => x.id));
-  for (const i of itemsOf(b, day)) if (i.start_time && i.kind !== 'start' && i.kind !== 'memo') {
+  for (const i of itemsOf(b, day)) if (i.start_time && i.kind !== 'start' && i.kind !== 'memo' && i.kind !== 'stay') {
     const s = toMin(i.start_time);
     spans.push({ name: i.title, from: s, to: s + (i.duration_min ?? 30), fixed: false, kind: i.kind });
   }
@@ -62,7 +64,7 @@ export function conflicts(b: Bundle, day: number, date: string, bookings: LiveBo
     const sd = x.start_local.slice(0, 10), ed = x.end_local?.slice(0, 10) ?? sd;
     if (date < sd || date > ed) continue;
     const from = sd === date ? toMin(x.start_local.slice(11)) : 0;
-    const to = x.end_local ? (ed === date ? toMin(x.end_local.slice(11)) : 1440) : from + (DEFAULT_MIN[x.type] ?? 60);
+    const to = x.end_local ? (ed === date && x.end_local >= x.start_local ? toMin(x.end_local.slice(11)) : 1440) : from + (DEFAULT_MIN[x.type] ?? 60);
     spans.push({ name: x.title, from, to: Math.max(to, from + 1), fixed: true, leg: legIds.has(x.id) });
   }
   spans.sort((p, q) => p.from - q.from || p.to - q.to);

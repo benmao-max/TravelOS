@@ -1,9 +1,12 @@
 // 單一 AI 入口：parse(一句話解析)、plan(排行程)、guide(下一步說明)、chat(對話)
-import { isDate, dayDiff, tripDays } from '../_shared/dates.ts';
-import { chatPrompt, guidePrompt, isLang, parsePrompt, planPrompt, withLang, type Prompt } from '../_shared/prompts.ts';
+import { isDate, isTime, dayDiff, tripDays } from '../_shared/dates.ts';
+import { chatPrompt, cleanWays, guidePrompt, isLang, parsePrompt, planPrompt, withLang, type Prompt } from '../_shared/prompts.ts';
 import { adminClient, AiError, callClaude as ask, cors, getUser, json, loadBundle, userClient } from '../_shared/server.ts';
+import { cleanAsks } from '../_shared/memory.ts';
 import { cleanDraft, cleanPlan, extractJson } from '../_shared/validate.ts';
 
+/** App 算好的每日空檔。只收格式對的 */
+const windows = (l: unknown) => (Array.isArray(l) ? l : []).slice(0, 30).flatMap((x: any) => (Number.isInteger(x?.day_no) && typeof x.city === 'string' ? [{ day_no: x.day_no, city: x.city.slice(0, 40), from: isTime(x.from) ? x.from : null, to: isTime(x.to) ? x.to : null }] : []));
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 Deno.serve(async (req) => {
@@ -34,7 +37,7 @@ Deno.serve(async (req) => {
     const callClaude = (p: Prompt) => ask(withLang(p, isLang(body.lang) ? body.lang : 'zh'));
     switch (body.action) {
       case 'parse': return json(cleanDraft(extractJson(await callClaude(parsePrompt(msg, today))), today));
-      case 'plan': return json(cleanPlan(extractJson(await callClaude(planPrompt(bundle!, today, msg || undefined))), tripDays(bundle!.trip) ?? 3));
+      case 'plan': return json(cleanPlan(extractJson(await callClaude(planPrompt(bundle!, today, msg || undefined, windows(body.free), cleanAsks(body.always), cleanWays(body.ways)))), tripDays(bundle!.trip) ?? 3));
       case 'guide': {
         const step = body.step ? { title: text(body.step.title, 60), why: text(body.step.why, 200) } : null;
         return json({ text: await callClaude(guidePrompt(bundle!, today, step, text(body.phase, 10))) });
@@ -43,7 +46,7 @@ Deno.serve(async (req) => {
         const history = (Array.isArray(body.history) ? body.history : []).slice(-12)
           .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string')
           .map((m: any) => ({ role: m.role, content: m.content.slice(0, 3000) }));
-        return json({ text: await callClaude(chatPrompt(bundle!, today, history, msg)) });
+        return json({ text: await callClaude(chatPrompt(bundle!, today, history, msg, cleanWays(body.ways))) });
       }
     }
   } catch (e) {

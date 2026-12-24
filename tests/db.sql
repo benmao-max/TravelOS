@@ -11,6 +11,12 @@ grant usage on schema auth to public; grant execute on function auth.uid() to pu
 \ir ../supabase/migrations/0002_travel_mode.sql
 \ir ../supabase/migrations/0003_sharing.sql
 \ir ../supabase/migrations/0003_sharing.sql
+\ir ../supabase/migrations/0004_route.sql
+\ir ../supabase/migrations/0004_route.sql
+\ir ../supabase/migrations/0005_memory.sql
+\ir ../supabase/migrations/0005_memory.sql
+\ir ../supabase/migrations/0006_stay.sql
+\ir ../supabase/migrations/0006_stay.sql
 \ir ../supabase/seed_demo.sql
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a','a@x'),('00000000-0000-0000-0000-00000000000b','b@x');
 create table public.r (n serial, name text, ok boolean); grant all on public.r to public; grant all on sequence public.r_n_seq to public;
@@ -34,6 +40,15 @@ select from patch_items('10000000-0000-0000-0000-000000000001', (select jsonb_ag
 insert into r(name,ok) select '套用行程寫入正確順序', (select array_agg(title order by sort_order) from itinerary_items) = array['A','B'] and (select count(*) from itinerary_days)=2;
 insert into r(name,ok) values ('重排失敗時保留舊行程', denied($q$select replace_plan('10000000-0000-0000-0000-000000000001','[{"day_no":1,"items":[{"title":"X","kind":"壞"}]}]')$q$) and (select count(*) from itinerary_items)=2);
 insert into r(name,ok) values ('空行程不會清掉資料', denied($q$select replace_plan('10000000-0000-0000-0000-000000000001','[]')$q$) and (select count(*) from itinerary_items)=2);
+insert into r(name,ok) values ('出發地與好幾站存得進去', not denied($q$update trips set origin='{"name":"台北","lat":25.04,"lng":121.55,"country":"TW"}', stops='[{"name":"東京","lat":35.6,"lng":139.7,"country":"JP","nights":2},{"name":"首爾","lat":null,"lng":null,"country":null,"nights":2}]'$q$));
+insert into r(name,ok) values ('讀回來一樣', (select stops->1->>'name' = '首爾' and origin->>'name' = '台北' from trips)),
+ ('格式不對的站點會被擋', denied($q$update trips set stops='[{"name":"東京","nights":2}]'$q$) and denied($q$update trips set stops='{"a":1}'$q$) and denied($q$update trips set stops='[{"name":"東京","nights":2},{"name":"首爾"}]'$q$) and denied($q$update trips set stops='[{"name":"東京","nights":2},{"name":"","nights":1}]'$q$) and denied($q$update trips set stops=(select jsonb_agg(jsonb_build_object('name','x','nights',1)) from generate_series(1,9))$q$)),
+ ('格式不對的出發地會被擋', denied($q$update trips set origin='{"name":5}'$q$) and denied($q$update trips set origin='"台北"'$q$) and denied($q$update trips set origin='{"name":"x","lat":999}'$q$) and denied($q$update trips set origin=jsonb_build_object('name','x','more',repeat('x',500))$q$) and denied($q$update trips set origin='{"name":"x","country":"tw!"}'$q$)),
+ ('住的城市存在自己的資料裡', not denied($q$update profiles set home='{"name":"高雄"}'$q$) and denied($q$update profiles set home='[]'$q$));
+insert into r(name,ok) values ('AI 記憶存得進去', not denied($q$update trips set memo='{"asks":[{"id":"1","text":"不要太早起"}],"base":[{"i":"x","d":1,"t":"10:00","m":60,"n":"淺草寺","k":"place"}],"gone":[]}'$q$)),
+ ('格式不對或太大的記憶會被擋', denied($q$update trips set memo='[]'$q$) and denied($q$update trips set memo='{"asks":[]}'$q$) and denied($q$update trips set memo=jsonb_build_object('asks',jsonb_build_array(jsonb_build_object('id','1','text',repeat('x',201))),'base','[]'::jsonb,'gone','[]'::jsonb)$q$) and denied($q$update trips set memo=jsonb_build_object('asks','[]'::jsonb,'gone','[]'::jsonb,'base',(select jsonb_agg(1) from generate_series(1,601)))$q$)),
+ ('習慣存在自己的資料裡,格式不對會被擋', not denied($q$update profiles set asks='["少走路"]'$q$) and denied($q$update profiles set asks='["",1]'$q$) and denied($q$update profiles set asks='{}'$q$) and denied($q$update profiles set asks=(select jsonb_agg('x'||g) from generate_series(1,21) g)$q$));
+insert into r(name,ok) values ('住宿積木存得進去,不認得的種類照樣擋', not denied($q$insert into itinerary_items(trip_id,day_no,title,kind) select id,1,'東京的住宿','stay' from trips limit 1$q$) and denied($q$insert into itinerary_items(trip_id,day_no,title,kind) select id,1,'x','bed' from trips limit 1$q$));
 set timezone='America/New_York';
 insert into r(name,ok) select '訂單時間換時區不位移', to_json(start_local)#>>'{}' = '2027-03-10T14:30:00' from bookings;
 insert into r(name,ok) values ('回程早於出發會被擋', denied($q$update trips set return_date='2027-03-01'$q$)), ('超過 30 天會被擋', denied($q$update trips set return_date='2027-05-01'$q$)),

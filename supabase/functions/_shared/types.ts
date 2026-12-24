@@ -1,11 +1,12 @@
 // App 與 Edge Function 共用的資料型別。
+import type { Memo } from './memory.ts';
 export type Mode = 'ai' | 'self';
 export type Pace = 'relaxed' | 'normal' | 'packed';
 export type BookingType = 'flight' | 'hotel' | 'train' | 'restaurant' | 'ticket' | 'car' | 'other';
 export type BookingStatus = 'pending_payment' | 'paid' | 'confirmed' | 'cancelling' | 'cancelled';
 // 每一塊「積木」就是一個行程項目;清單檢視與積木檢視看的是同一份資料。
-export type ItemKind = 'start' | 'place' | 'meal' | 'transport' | 'meet' | 'split' | 'free' | 'memo';
-export type Mode3 = 'walk' | 'metro' | 'train' | 'bus' | 'taxi' | 'drive' | 'bike' | 'ferry';
+export type ItemKind = 'start' | 'place' | 'meal' | 'transport' | 'meet' | 'split' | 'free' | 'stay' | 'memo';
+export type Mode3 = 'walk' | 'metro' | 'train' | 'bus' | 'taxi' | 'drive' | 'bike' | 'ferry' | 'plane';
 export type Group = { name: string; steps: { time: string | null; title: string }[] };
 /** 各種積木專屬的內容 */
 export type ItemData = {
@@ -17,6 +18,10 @@ export type ItemData = {
   guide?: string; links?: string[]; todo?: { t: string; done: boolean }[]; // 景點:攻略
   people?: { name: string; here: boolean }[];     // 集合:到齊點名
   groups?: Group[];                               // 分頭行動
+  leg?: string; trek?: boolean; sig?: string;     // 系統排的路程(離家、換城市、回家):哪一段、是不是搭車搭飛機那一塊、照什麼資料排的
+  book?: boolean;                                 // 最好先訂位或買票
+  fly?: number; land?: number;                    // 路程實際要幾分鐘;抵達時當地是當天 0 點起算的第幾分鐘(跨時區,不能用開始時間加長度算。負的是前一天)
+  home?: boolean;                                 // 從家裡出發
 };
 /** 航班即時動態。時間都是當地時間 */
 export type FlightLive = {
@@ -33,12 +38,20 @@ export type Airport = { iata: string | null; name: string; lat: number | null; l
 /** 航空公司多在起飛前 30–40 分鐘開始登機;實際以登機證為準 */
 export const BOARD_MIN = 40;
 
+/** 一個城市。只存到城市,不存住址 */
+export type Base = { name: string; lat: number | null; lng: number | null; country: string | null };
+/** 旅途中的一站,住幾晚 */
+export type TripStop = Base & { nights: number };
+export const MAX_STOPS = 8;
 export type Trip = {
   id: string; title: string; destination: string;
   depart_date: string | null; return_date: string | null; // YYYY-MM-DD
   travelers: number; budget: number | null;               // 全團總預算 (TWD)
   mode: Mode; needs: string[]; styles: string[]; pace: Pace; created_at: string;
   lat?: number | null; lng?: number | null; country?: string | null; // 在地球上標的位置與國家代碼;同名的城市靠它分辨
+  origin?: Base | null;                                    // 從哪裡出發、最後回到哪裡(住的城市)。舊的旅程沒有
+  stops?: TripStop[] | null;                               // 兩站以上才有;第一站和 destination 一樣,最後一站住到回程
+  memo?: Memo | null;                                      // AI 排行程的記憶
   user_id?: string; share_orders?: boolean;                // 雲端才有:旅程主人、要不要把訂單與花費分享給旅伴
 };
 export type DayNote = { trip_id: string; day_no: number; note: string | null };
@@ -81,13 +94,15 @@ export const isOwner = (b: Pick<Bundle, 'share'>) => !b.share || b.share.role ==
 export type TripDraft = {
   destination: string | null; depart_date: string | null; return_date: string | null;
   travelers: number | null; budget: number | null; needs: string[]; styles: string[];
+  origin?: string | null; stops?: { name: string; nights: number | null }[] | null; // 兩站以上才有 stops
 };
 export type PlanItem = {
   title: string; kind: ItemKind; area: string | null; start_time: string | null;
   duration_min: number | null; lat: number | null; lng: number | null; note: string | null; data?: ItemData | null;
 };
 export type PlanDay = { day_no: number; note: string | null; items: PlanItem[] };
-export type Plan = { days: PlanDay[] };
+/** remember:從對話整理出來、之後也要照做的;replaces:被這次取代的第幾則舊要求;change:這次明確要改的親手修改 */
+export type Plan = { days: PlanDay[]; remember?: string[]; replaces?: number[]; change?: string[] };
 
 export const NEEDS = ['長輩', '親子', '蜜月', '簽證代辦', '行動不便'];
 export const STYLES = ['美食', '購物', '文化', '自然', '拍照', '夜生活', '親子樂園', '放鬆'];

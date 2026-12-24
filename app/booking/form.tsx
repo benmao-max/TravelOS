@@ -8,19 +8,20 @@ import { flightNo } from '@/lib/flow.ts';
 import { BOOKING, STATUS, TYPES } from '@/lib/meta';
 import { act } from '@/lib/acts.ts';
 import { changed } from '@/lib/merge.ts';
+import { relayTreks } from '@/lib/canvasOps';
 import { logAct, repo } from '@/lib/repo';
 import { useStore } from '@/lib/store';
 import { useBusy, useDirty } from '@/lib/useDirty';
 import { Btn, Card, Chips, DateField, Field, fixTime, Label, M, Row, Screen, T, TimeField, useAsk } from '@/lib/ui';
 
 export default function BookingForm() {
-  const p = useLocalSearchParams<{ trip: string; id?: string; type?: string }>(), { bundles, run } = useStore(), router = useRouter(), ask = useAsk();
+  const p = useLocalSearchParams<{ trip: string; id?: string; type?: string; title?: string; sd?: string; sh?: string; ed?: string }>(), { bundles, run } = useStore(), router = useRouter(), ask = useAsk();
   const [old] = useState(bundles.flatMap((b) => b.bookings).find((x) => x.id === p.id)); // 打開時的內容;編輯途中旅伴改了同一筆,存檔時再合併
   const mine = bundles.filter(canOrder), [tid, setTid] = useState(old?.trip_id ?? (mine.some((x) => x.trip.id === p.trip) ? p.trip : mine[0]?.trip.id ?? p.trip)), b = bundles.find((x) => x.trip.id === tid), t = b?.trip, view = !!b && !mine.includes(b); // 正在看的旅程不能記訂單時,先選自己能記的那一趟
   const [type, setType] = useState<BookingType>(old?.type ?? (TYPES.includes(p.type as BookingType) ? (p.type as BookingType) : 'flight'));
-  const [status, setStatus] = useState<BookingStatus>(old?.status ?? 'confirmed'), [title, setTitle] = useState(tr(old?.title ?? ''));
-  const [sd, setSd] = useState<string | null>(old ? old.start_local?.slice(0, 10) ?? null : t?.depart_date ?? null), [sh, setSh] = useState(old?.start_local?.slice(11) ?? '');
-  const [ed, setEd] = useState<string | null>(old?.end_local?.slice(0, 10) ?? null), [eh, setEh] = useState(old?.end_local?.slice(11) ?? '');
+  const [status, setStatus] = useState<BookingStatus>(old?.status ?? 'confirmed'), [title, setTitle] = useState(tr(old?.title ?? p.title ?? ''));
+  const [sd, setSd] = useState<string | null>(old ? old.start_local?.slice(0, 10) ?? null : p.sd || (t?.depart_date ?? null)), [sh, setSh] = useState(old?.start_local?.slice(11) ?? p.sh ?? '');
+  const [ed, setEd] = useState<string | null>(old?.end_local?.slice(0, 10) ?? (p.ed || null)), [eh, setEh] = useState(old?.end_local?.slice(11) ?? '');
   const [loc, setLoc] = useState(tr(old?.location ?? '')), [code, setCode] = useState(old?.confirmation_code ?? ''), [price, setPrice] = useState(String(old?.price ?? '')), [policy, setPolicy] = useState(tr(old?.cancel_policy ?? ''));
   const [no, setNo] = useState(old?.flight_no ?? '');
   const [err, setErr] = useState<Record<string, string>>({}), [busy, guard] = useBusy();
@@ -61,6 +62,7 @@ export default function BookingForm() {
       board_min: type === 'flight' && old?.start_local === start ? old?.board_min ?? null : null };
     if (await run(async () => { // 改舊的只送改過的欄位,不會蓋掉旅伴剛改的;剛好被旅伴刪掉就整筆存回去
       if (!old || !(await repo.patchBooking(old.trip_id, old.id, changed(old, row)))) await repo.saveBooking(old ? { ...row, id: old.id } : row);
+      if (['flight', 'train', 'hotel'].includes(row.type) || ['flight', 'train', 'hotel'].includes(old?.type ?? '')) { await relayTreks(tid); if (old && old.trip_id !== tid) await relayTreks(old.trip_id); } // 換成真的班次
       if (old && old.trip_id !== tid) logAct(old.trip_id, act.unbook(old.title), true); logAct(tid, (old && old.trip_id === tid ? act.rebook : act.book)(row.title), true);
     }, old ? '已更新' : '訂單已記錄')) router.back();
   });
@@ -80,7 +82,7 @@ export default function BookingForm() {
       <Label>狀態</Label><Chips label="狀態" items={(Object.keys(STATUS) as BookingStatus[]).filter((k) => old || !k.startsWith('cancel')).map((k) => [k, STATUS[k].name] as const)} value={status} onChange={setStatus} />
       {status.startsWith('cancel') && <M style={{ marginTop: -8, marginBottom: 16 }}>這裡只是記錄狀態，請記得到原平台辦理取消與退款。</M>}
       <Field label="取消與退款規定（選填）" value={policy} onChangeText={setPolicy} multiline maxLength={500} placeholder={tr('例：3/1 前免費取消')} />
-      {old && !view && <Btn kind="bad" title="刪除這筆記錄" onPress={async () => { if (await ask({ title: '刪除這筆記錄？', body: '只會刪除 App 裡的記錄，不會取消實際訂單。', yes: '刪除', bad: true }) && await run(async () => { await repo.deleteBooking(old.id); logAct(old.trip_id, act.unbook(old.title), true); }, '已刪除')) router.back(); }} />}</View>
+      {old && !view && <Btn kind="bad" title="刪除這筆記錄" onPress={async () => { if (await ask({ title: '刪除這筆記錄？', body: '只會刪除 App 裡的記錄，不會取消實際訂單。', yes: '刪除', bad: true }) && await run(async () => { await repo.deleteBooking(old.id); await relayTreks(old.trip_id); logAct(old.trip_id, act.unbook(old.title), true); }, '已刪除')) router.back(); }} />}</View>
     </Screen>
   );
 }

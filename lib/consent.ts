@@ -6,7 +6,7 @@ import { online } from './supabase';
 import { useAsk } from './ui';
 
 const KEY = 'travelos.ai-consent';
-export const AI_TERMS = '會傳送你輸入的文字，以及這趟旅程的目的地、日期、人數、預算、需求、行程，和訂單的名稱、時間、地點，給 Anthropic 的 Claude 產生回覆。用翻譯功能時，也會傳送你拍的菜單或招牌照片。訂位代號、訂單金額與票卡夾裡的圖片不會傳送。';
+export const AI_TERMS = '會傳送你輸入的文字、AI 記得的調整，以及這趟旅程的目的地、日期、人數、預算、需求、行程，和訂單的名稱、時間、地點，給 Anthropic 的 Claude 產生回覆。用翻譯功能時，也會傳送你拍的菜單或招牌照片。訂位代號、訂單金額與票卡夾裡的圖片不會傳送。';
 export const getConsent = async () => { try { return await AsyncStorage.getItem(KEY); } catch { return null; } };
 export const setConsent = async (v: 'yes' | 'no') => { try { await AsyncStorage.setItem(KEY, v); } catch { /* 存不了就下次再問 */ } };
 

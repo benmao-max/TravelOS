@@ -1,10 +1,13 @@
 // 旅程相關的共用區塊：一句話開始、封面卡、下一步卡、自行安排清單、今天卡
+import { isMulti, stopDays, stopsOf, tripOn, wayLine } from '@core/route.ts';
+import { RouteLine } from './RouteBits';
+import { treksOf } from './trek.ts';
 import { Text } from './Txt';
 import { tr, tx } from './i18n.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { useIsFocused, useRouter } from 'expo-router';
-import { daysUntil, nowLocal, shortDate, tripDays } from '@core/dates.ts';
+import { addDays, daysUntil, nowLocal, shortDate, tripDays } from '@core/dates.ts';
 import { canEdit, type Bundle } from '@core/types.ts';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import Check from 'lucide-react-native/icons/check';
@@ -73,8 +76,9 @@ export function TripCover({ b, big }: { b: Bundle; big?: boolean }) {
     <View><Scene dest={b.trip.destination} height={big ? 170 : 120} />{!big && <View style={{ position: 'absolute', right: 12, top: 12, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}><Open size={19} color={c.ink} /></View>}</View>
     <View style={{ padding: 16 }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>{big ? <H1 style={{ flex: 1 }}>{b.trip.title}</H1> : <H2 style={{ flex: 1 }}>{b.trip.title}</H2>}<Tag text={countdown(b)} tone={daysUntil(b.trip.return_date ?? b.trip.depart_date)! < 0 ? 'soft' : 'accent'} /></Row>
-      <M style={{ marginTop: 2, fontSize: 15 }}>{tx`${b.trip.destination} · ${dateLine(b)} · ${b.trip.travelers} 人`}</M>
-      {big && <Row style={{ marginTop: 14, gap: 8 }}><Stat n={tripDays(b.trip) ?? '–'} name="天數" /><Stat n={b.items.filter((i) => i.kind === 'place' || i.kind === 'meal').length} name="景點與餐廳" /><Stat n={b.bookings.filter((x) => !x.status.startsWith('cancel')).length} name="訂單" /></Row>}
+      <M style={{ marginTop: 2, fontSize: 15 }}>{big && b.trip.origin ? tx`${dateLine(b)} · ${b.trip.travelers} 人` : tx`${wayLine(b.trip).map((x) => tr(x)).join(' → ')} · ${dateLine(b)} · ${b.trip.travelers} 人`}</M>
+      {big && b.trip.origin && <RouteLine style={{ marginTop: 10, marginBottom: 0 }} names={[b.trip.origin.name, ...wayLine(b.trip), b.trip.origin.name]} />}
+      {big && <Row style={{ marginTop: 14, gap: 8 }}><Stat n={tripDays(b.trip) ?? (stopDays(b.trip) || '–')} name="天數" /><Stat n={b.items.filter((i) => i.kind === 'place' || i.kind === 'meal').length} name="景點與餐廳" /><Stat n={b.bookings.filter((x) => !x.status.startsWith('cancel')).length} name="訂單" /></Row>}
     </View>
   </>;
   return <Card label={tx`開啟${b.trip.title}`} style={{ padding: 0, overflow: 'hidden' }} onPress={big ? undefined : () => router.push(`/trip/${b.trip.id}`)}>{inner}</Card>;
@@ -95,7 +99,9 @@ export function GuideCard({ b }: { b: Bundle }) {
   }
   if (g.phase === 'during') return <TodayCard b={b} />;
   if (g.phase === 'after') return <Card><H2>歡迎回來</H2><T style={{ marginTop: 4 }}>這趟旅程已經結束，行程、訂單與花費都留在這裡。</T></Card>;
-  const link = step?.kind === 'booking' ? linksFor(CAT[step.btype as keyof typeof CAT] ?? 'train', b.trip.destination, b.trip)[0] : null;
+  // 好幾站時,直接帶到還沒訂的那一段機票、那一站住宿
+  const open = isMulti(b.trip) && step?.btype === 'flight' ? treksOf(b).find((x) => x.mode === 'plane' && !x.booked.length) : null, gap = open ? { from: open.from.name, to: open.to.name, day: open.day } : null, bed = isMulti(b.trip) && step?.btype === 'hotel' ? stopsOf(b.trip).find((s) => s.to > s.from && !b.bookings.some((x) => x.type === 'hotel' && !x.status.startsWith('cancel') && x.start_local && b.trip.depart_date && x.start_local.slice(0, 10) >= addDays(b.trip.depart_date, s.from - 1) && x.start_local.slice(0, 10) < addDays(b.trip.depart_date, s.to - 1))) ?? null : null;
+  const link = step?.kind === 'booking' ? linksFor(CAT[step.btype as keyof typeof CAT] ?? 'train', gap?.to ?? b.trip.destination, b.trip, gap ? { from: gap.from, hop: gap.day } : bed ? { stay: bed } : {})[0] : null;
   return (
     <Card style={{ borderColor: c.accentFill, borderWidth: 2 }}>
       <Row style={{ justifyContent: 'space-between' }}><Row><Sparkles size={18} color={c.accent} /><B style={{ color: c.accent }}>{step ? '現在做這件事' : '目前都完成了'}</B></Row><M>{tx`這階段 ${g.doneCount}/${g.visible.length}`}</M></Row>
@@ -122,7 +128,7 @@ export function TodayCard({ b }: { b: Bundle }) {
   const c = useC(), router = useRouter(), { run } = useStore(), now = useNow();
   const u = nextUp(b, now), e = u?.current ?? u?.next;
   // 航班等沒填地點的訂單查不到正確位置,就不顯示地圖按鈕
-  const where = !e ? null : e.kind === 'item' ? (['place', 'meet', 'meal'].includes(e.item.kind) && !['午餐', '晚餐'].includes(e.item.title) ? mapItem(e.item, b.trip.destination) : null) : e.booking.location ? mapSearch(e.booking.location, '') : ['hotel', 'restaurant', 'ticket'].includes(e.booking.type) ? mapSearch(e.booking.title, b.trip.destination) : null;
+  const where = !e ? null : e.kind === 'item' ? (['place', 'meet', 'meal'].includes(e.item.kind) && !['午餐', '晚餐'].includes(e.item.title) ? mapItem(e.item, tripOn(b.trip, e.item.day_no).destination) : null) : e.booking.location ? mapSearch(e.booking.location, '') : ['hotel', 'restaurant', 'ticket'].includes(e.booking.type) ? mapSearch(e.booking.title, b.trip.destination) : null;
   const title = e ? (e.kind === 'item' ? e.item.title : e.booking.title) : null;
   return (
     <Card style={{ borderColor: c.accentFill, borderWidth: 2 }}>

@@ -48,7 +48,7 @@ export function canonHits(q: string, max = 12): string[] { table(); const s = ke
 
 // ---- 句子 ----
 // 存在資料裡的固定句型(交通積木、旅程名稱):顯示時才拆開來翻
-const SHAPES = ['搭地鐵到{0}', '搭火車到{0}', '搭公車到{0}', '搭計程車到{0}', '搭船到{0}', '步行到{0}', '開車到{0}', '騎車到{0}', '{0}之旅', '{0}市區探索', '{0}可以試試：{1}', '{0}一帶', '從{0}出發', '登機證：{0}', '車票：{0}', '訂房憑證：{0}', '票券：{0}', '{0}；午餐可以在園區內吃', '外幣 {0} × {1}', '{0} 組',
+const SHAPES = ['搭地鐵到{0}', '搭火車到{0}', '搭公車到{0}', '搭計程車到{0}', '搭船到{0}', '搭飛機到{0}', '前往{0}', '步行到{0}', '開車到{0}', '騎車到{0}', '{0}之旅', '{0}市區探索', '{0}的住宿', '{0}可以試試：{1}', '{0}一帶', '從{0}出發', '登機證：{0}', '車票：{0}', '訂房憑證：{0}', '票券：{0}', '{0}；午餐可以在園區內吃', '外幣 {0} × {1}', '{0} 組',
   '加入「{0}」', '修改「{0}」', '移除「{0}」', '移動「{0}」', '完成「{0}」', '調整第 {0} 天的時間', '收回：{0}', '加入訂單「{0}」', '修改訂單「{0}」', '刪除訂單「{0}」', '記了一筆花費「{0}」'].map((k) => ({ k, r: new RegExp(`^${k.replace(/\{\d\}/g, '(.+)')}$`) }));
 // 英文的單複數:對照表一律寫複數,數字是 1 時換成單數
 const ONE: Record<string, string> = { people: 'person', days: 'day', sights: 'sight', nights: 'night', hours: 'hour', minutes: 'minute', trips: 'trip', items: 'item', stops: 'stop', things: 'thing', blocks: 'block', bookings: 'booking', places: 'place', reviews: 'review', times: 'time', tickets: 'ticket', groups: 'group', offers: 'offer', others: 'other', tasks: 'task', seats: 'seat', dishes: 'dish' };
@@ -62,6 +62,7 @@ export function tr(s: string | null | undefined): string | null | undefined {
   if (now === 'zh' || !s || !CJK.test(s)) return s; const t = s.trim(), d = DICT[now], hit = d[t] ?? third(table().get(t), now); if (hit !== undefined && hit !== null) return t === s ? hit : s.replace(t, () => hit.trim());
   for (const { k, r } of SHAPES) { const m = t.match(r); if (m && d[k]) return fill(d[k], m.slice(1).map((x) => tr(x))); }
   if (t.includes('｜')) { const l = t.split('｜'), o = l.map((x) => tr(x)); if (o.some((x, i) => x !== l[i])) return o.join(' | '); } // 花費說明:「晚餐｜外幣 1,000 × 0.21」
+  if (/^[^，。：·\n]+・[^，。：·\n]+$/.test(t)) { const l = t.split(/・|(?=…)/), o = l.map((x) => tr(x)); if (l.some((x, i) => x !== o[i])) return o.join(now === 'ja' ? '・' : ' · ').replace(' · …', '…').replace('・…', '…'); } // 「東京・首爾」
   if (/^[^，。：·\n]+、[^，。：·\n]+$/.test(t)) { const l = t.split('、'), o = l.map((x) => tr(x)); if (o.some((x, i) => x !== l[i])) return o.join(sep()); } // 「壽司、拉麵」這種清單逐項翻
   return s;
 }

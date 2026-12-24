@@ -2,7 +2,7 @@
 import { lang, tr, tx } from '../i18n.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { withLang } from '@core/prompts.ts';
-import { cleanDishes, cleanMenu, cleanSaid, dishesPrompt, entryPrompt, menuPrompt, sayPrompt, type Dishes, type Menu, type PlaceInfo, type Route, type Said, type Src } from '@core/travel.ts';
+import { cleanDishes, cleanMenu, cleanSaid, dishesPrompt, airPrompt, entryPrompt, menuPrompt, sayPrompt, type Dishes, type Menu, type PlaceInfo, type Route, type Said, type Src } from '@core/travel.ts';
 import type { Mode3 } from '@core/types.ts';
 import { findCity } from '@/data/places.ts';
 import { askPage, pageCan } from '../ai';
@@ -62,8 +62,13 @@ export async function translate(text: string, t: Tongue): Promise<Said> {
   if (online()) return cloud<Said>({ action: 'say', text, lang_name: t.name, lang: t.code });
   if (!(await pageCan()).ai) throw new Error(demoOn() ? '示範旅途不連網路，只能用下面的常用句' : '目前沒有連上 AI，只能用下面的常用句'); return cleanSaid((await askPage(withLang(sayPrompt(text, t.name), lang()))).text);
 }
-export async function entryRules(country: string, date: string | null): Promise<{ text: string; sources: Src[] }> {
-  if (online()) return cloud({ action: 'entry', city: country, date });
-  const c = await pageCan(); if (!c.ai || !c.search) throw new Error(demoOn() ? '示範旅途不連網路，正式使用時會查給你' : '這個畫面目前不能上網查，請到外交部網站確認'); const r = await askPage(withLang(entryPrompt(country, date, lang()), lang()), { webSearch: true }); if (!r.sources.length) throw new Error('沒有查到官方資料，請直接看外交部網站'); return r;
+export async function entryRules(country: string, date: string | null, pass = false): Promise<{ text: string; sources: Src[] }> {
+  if (online()) return cloud({ action: 'entry', city: country, date, pass });
+  const c = await pageCan(); if (!c.ai || !c.search) throw new Error(demoOn() ? '示範旅途不連網路，正式使用時會查給你' : '這個畫面目前不能上網查，請到外交部網站確認'); const r = await askPage(withLang(entryPrompt(country, date, lang(), pass), lang()), { webSearch: true }); if (!r.sources.length) throw new Error('沒有查到官方資料，請直接看外交部網站'); return r;
+}
+/** 上網查這一段目前怎麼飛 */
+export async function flightsNow(from: string, to: string, date: string | null): Promise<{ text: string; sources: Src[] }> {
+  if (online()) return cloud({ action: 'air', city: from, name: to, date });
+  const c = await pageCan(); if (!c.ai || !c.search) throw new Error(demoOn() ? '示範旅途不連網路，正式使用時會查給你' : '這個畫面目前不能上網查，請到航空公司網站確認'); const r = await askPage(withLang(airPrompt(from, to, date), lang()), { webSearch: true }); if (!r.sources.length) throw new Error('沒有查到航班資料，請直接看航空公司網站'); return r;
 }
 export const canAsk = async () => !!online() || (await pageCan()).ai;

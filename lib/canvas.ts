@@ -7,6 +7,9 @@ import { activeBookings, type Bundle, type Item, type LiveBooking } from '@core/
 import { autoTitle, isFixed, neighbor, roughMin, suggestMode } from './flow.ts';
 import { legsOf, plusMin } from './legs.ts';
 import { itemsOf } from './timeline.ts';
+import { span } from './span.ts';
+import { isStay } from './stay.ts';
+import { freeOn, treksOn } from './trek.ts';
 
 export const SLOT = 30, STEP = 5, DAY = 1440, LAST = DAY - STEP;
 export type Block = { id: string; from: number; to: number; item: Item };
@@ -17,6 +20,11 @@ const hit = (a: { from: number; to: number }, z: { from: number; to: number }) =
 const locked = (x: Block) => isFixed(x.item) || x.item.kind === 'start';
 export const range = (from: number, to: number) => (to > from ? `${toHM(Math.min(from, 1439))}–${to >= DAY ? (to === DAY ? '24:00' : tx`隔天 ${toHM(to - DAY)}`) : toHM(to)}` : toHM(from));
 
+/** 路程:飛多久、當地幾點到。跨時區時兩個鐘點相減不是飛行時間 */
+export function flight(i: Pick<Item, 'start_time' | 'duration_min' | 'data'>): string | null {
+  const { fly, land, trek, leg } = i.data ?? {}; if (leg?.startsWith('stay') && land !== undefined) return tx`當地 ${toHM(((land % DAY) + DAY) % DAY)} 抵達後入住`; if (!trek || !i.start_time || fly === undefined || land === undefined) return null; const d = Math.floor(land / DAY), hm = toHM(land - d * DAY), at = d < 0 ? tx`前一天 ${hm}` : d === 0 ? hm : d === 1 ? tx`隔天 ${hm}` : tx`${d} 天後 ${hm}`;
+  return land === toMin(i.start_time) + fly ? tx`約 ${span(fly)}，${at} 抵達` : tx`約 ${span(fly)}，當地 ${at} 抵達`;
+}
 /** 訂單在這一天佔用的時段。住宿與租車只是一個時間點,不擋行程 */
 export function wallsOf(b: Bundle, day: number): Wall[] {
   const date = dateOfDay(b.trip.depart_date, day), out: Wall[] = []; if (!date) return out;
@@ -30,7 +38,7 @@ export function wallsOf(b: Bundle, day: number): Wall[] {
       if (sd === date) out.push({ key: x.id + 's', from: s, to: Math.min(DAY, s + SLOT), booking: x, role: 'start', solid: false });
       if (e !== null && ed === date) out.push({ key: x.id + 'e', from: e, to: Math.min(DAY, e + SLOT), booking: x, role: 'end', solid: false });
     } else if (date >= sd && date <= ed) {
-      const from = sd === date ? s : 0, to = e === null ? Math.min(DAY, s + (mins[x.type] ?? 60)) : ed === date ? e : DAY;
+      const from = sd === date ? s : 0, to = e === null ? Math.min(DAY, s + (mins[x.type] ?? 60)) : ed === date ? (sd === date && e < s ? DAY : e) : DAY; // 飛過換日線,抵達的鐘點比起飛早:畫到那天結束
       if (to > from || sd === date) out.push({ key: x.id + (sd === date ? 's' : 'e'), from, to: Math.max(to, from + 10), booking: x, role: sd === date ? 'start' : 'end', solid: !x.off });
     }
   }
@@ -43,11 +51,12 @@ export function startTime(b: Bundle, day: number): string {
   const date = dateOfDay(b.trip.depart_date, day), { arrive, out } = legsOf(b), board = out[0]?.start_local;
   if (date && board?.slice(0, 10) === date) return toHM(Math.max(0, Math.floor((toMin(board.slice(11, 16)) - (out[0].type === 'flight' ? 180 : 60)) / SLOT) * SLOT)); // 出國那天:起飛前三小時出門
   if (date && arrive?.slice(0, 10) === date) return toHM(Math.min(LAST, up(toMin(arrive.slice(11, 16)) + 60, SLOT)));
-  return '09:00';
+  const away = board ? null : treksOn(b, day)[0]; return away ? toHM(Math.max(0, away.go)) : '09:00'; // 還沒訂票的移動日:照估的時間出門
 }
 export function dayItems(b: Bundle, day: number, list: Item[] = itemsOf(b, day)): Item[] {
-  if (list.some((i) => i.kind !== 'memo')) return list;
-  return [{ id: `blank:${day}`, trip_id: b.trip.id, day_no: day, sort_order: 0, title: '出發', kind: 'start', area: null, start_time: startTime(b, day), duration_min: null, lat: null, lng: null, note: null, done: false, data: null }, ...list];
+  if (list.some((i) => i.kind !== 'memo' && !isStay(i))) return list;
+  const home = treksOn(b, day)[0]?.kind === 'out';
+  return [{ id: `blank:${day}`, trip_id: b.trip.id, day_no: day, sort_order: 0, title: home ? '從家裡出發' : '出發', kind: 'start', area: null, start_time: startTime(b, day), duration_min: null, lat: null, lng: null, note: null, done: false, data: home ? { home } : null }, ...list];
 }
 /** 每塊積木的位置。還沒有時間的,接在前一塊後面的空位 */
 export function blocksOf(list: Item[], walls: Wall[] = []): Block[] {
@@ -121,10 +130,11 @@ export function openSpot(l: Block[], w: Wall[], len: number, after: number): num
   return t;
 }
 /** 新積木預設放在最後一塊下面、隔一格,不直接連上 */
-export const nextSpot = (l: Block[], w: Wall[], len: number, floor = 0) => openSpot(l, w, len, Math.max(floor, l.length ? up(Math.max(...l.map((x) => x.to)) + SLOT, SLOT) : 9 * 60));
+export const nextSpot = (l: Block[], w: Wall[], len: number, floor = 0) => openSpot(l, w, len, Math.max(floor, l.some((x) => !isStay(x.item)) ? up(Math.max(...l.filter((x) => !isStay(x.item)).map((x) => x.to)) + SLOT, SLOT) : 9 * 60));
 /** 抵達那天,景點與用餐從落地後一小時開始找空位;交通與集合可能是要去機場,不限制 */
 export function floorOf(b: Bundle, day: number, kind: Item['kind']): number {
-  const { arrive } = legsOf(b), date = dateOfDay(b.trip.depart_date, day); return arrive && date === arrive.slice(0, 10) && ['place', 'meal', 'free', 'split'].includes(kind) ? up(toMin(arrive.slice(11, 16)) + 60, SLOT) : 0;
+  const { arrive } = legsOf(b), date = dateOfDay(b.trip.depart_date, day); if (!['place', 'meal', 'free', 'split'].includes(kind)) return 0; if (arrive && date === arrive.slice(0, 10)) return up(toMin(arrive.slice(11, 16)) + 60, SLOT);
+  const free = freeOn(b, day)?.from ?? 0; return free < DAY ? up(free, SLOT) : 0;
 }
 
 /** 把位置寫回積木:時間、順序、交通積木的名稱 */
@@ -153,7 +163,7 @@ export function putItem(list: Item[], w: Wall[], row: Item, at: number | null, f
 }
 /** 兩個有座標的地點之間,留的時間不夠走 */
 export function tight(l: Block[]): string[] {
-  const s = l.filter((x) => x.item.kind !== 'split' && x.item.kind !== 'free'), out: string[] = [];
+  const s = l.filter((x) => x.item.kind !== 'split' && x.item.kind !== 'free' && x.item.kind !== 'stay'), out: string[] = [];
   for (let k = 1; k < s.length; k++) {
     const p = s[k - 1], q = s[k]; if (p.item.kind === 'transport' || q.item.kind === 'transport') continue;
     const need = roughMin(p.item, q.item, suggestMode(p.item, q.item)), gap = q.from - p.to;

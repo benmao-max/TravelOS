@@ -1,4 +1,6 @@
 // 積木的內容:小標籤、點開後的內容面板、我的積木、行程草稿。拖動與排列在 app/trip/canvas.tsx。
+import { toHM, toMin } from '@core/dates.ts';
+import { tripOn } from '@core/route.ts';
 import { Text } from './Txt';
 import { tr, tx, join } from './i18n.ts';
 import { useEffect, useState } from 'react';
@@ -7,7 +9,7 @@ import * as Clipboard from 'expo-clipboard';
 import Check from 'lucide-react-native/icons/check';
 import Lock from 'lucide-react-native/icons/lock';
 import { canEdit, type Bundle, type Item, type Template } from '@core/types.ts';
-import { range, type Block } from './canvas.ts';
+import { flight, range, type Block } from './canvas.ts';
 import { fromTemplate, setDone } from './canvasOps';
 import { Brick } from './Brick';
 import { hasPos, meetText, MODE, neighbor } from './flow.ts';
@@ -19,7 +21,7 @@ import { itemsOf, type DayView } from './timeline.ts';
 import { B, Btn, Chips, Empty, LinkBtn, M, Row, Sheet, space, T, useAsk, useC, useToast, type IconT } from './ui';
 
 export function itemSub(i: Item): string | null {
-  const min = i.duration_min ? tx`${i.duration_min} 分鐘` : null, d = i.data;
+  const d = i.data, min = !i.duration_min ? null : flight(i) ? flight(i) : d?.trek && i.start_time ? tx`${toHM(toMin(i.start_time) + i.duration_min)} 抵達` : tx`${i.duration_min} 分鐘`; // 跨時區的路程,鐘面差不等於飛行時間,寫抵達時刻
   if (i.kind === 'transport') return join([d?.mode ? MODE[d.mode].name : null, min, d?.line], ' · ') || null;
   if (i.kind === 'memo') return i.note;
   if (i.kind === 'split') return d?.groups?.map((g) => g.name).join(tr('／')) || min;
@@ -41,7 +43,7 @@ export const Mini = ({ text, icon: I }: { text: string; icon?: IconT }) => <View
 export function DraftBlocks({ day }: { day: DayView }) {
   return <View style={{ marginBottom: 8 }}>{day.entries.map((e, k) => {
     const last = k === day.entries.length - 1, bk = e.kind === 'booking' ? BOOKING[e.booking.type] : null, i = e.kind === 'item' ? e.item : null;
-    return <DraftBrick key={e.key} z={99 - k} last={last} start={i?.kind === 'start'} color={i ? KIND[i.kind].color : BOOKING_COLOR} icon={i ? iconOf(i) : bk!.icon} time={e.time}
+    return <DraftBrick key={e.key} z={99 - k} last={last} start={i?.kind === 'start'} color={i ? KIND[i.kind].color : BOOKING_COLOR} icon={i ? iconOf(i) : bk!.icon} time={i?.kind === 'stay' && flight(i) ? null : e.time}
       title={e.kind === 'item' ? e.item.title : tx`${e.role === 'start' ? bk!.start : bk!.end}：${e.booking.title}`} sub={i ? join([itemSub(i), i.note], '\n') || null : '已訂'} />;
   })}</View>;
 }
@@ -59,8 +61,8 @@ function DraftBrick({ color, icon: I, time, title, sub, z, last, start }: { colo
 export function ItemBody({ b, i, bare }: { b: Bundle; i: Item; bare?: boolean }) {
   const c = useC(), toast = useToast(), { run } = useStore(), list = itemsOf(b, i.day_no);
   const can = canEdit(b), mark = (list: 'todo' | 'people', key: string, on: boolean) => run(() => repo.setMark(b.trip.id, i.id, list, key, on));
-  const d = i.data ?? {}, k = list.findIndex((x) => x.id === i.id), from = neighbor(list, k - 1, -1), to = neighbor(list, k + 1, 1), city = b.trip.destination;
-  const place = (x: Item | null) => (x ? (hasPos(x) ? `${x.lat},${x.lng}` : ['start', 'free', 'split'].includes(x.kind) && !x.data?.address ? '' : `${city} ${x.data?.address ?? x.title}`) : '');
+  const d = i.data ?? {}, k = list.findIndex((x) => x.id === i.id), from = neighbor(list, k - 1, -1), to = neighbor(list, k + 1, 1), city = tripOn(b.trip, i.day_no).destination;
+  const place = (x: Item | null) => (x ? (hasPos(x) ? `${x.lat},${x.lng}` : ['start', 'free', 'split', 'stay'].includes(x.kind) && !x.data?.address ? '' : `${city} ${x.data?.address ?? x.title}`) : '');
   return <>
       {i.kind === 'transport' && <><M>{from?.title ?? '上一站'} → {to?.title ?? '下一站'}</M>{d.line ? <T>{d.line}</T> : null}
         {place(to) ? <LinkBtn small style={{ marginTop: 8 }} title={tx`查${d.mode ? MODE[d.mode].name : ''}路線`} url={mapGo(place(from), place(to), MODE[d.mode ?? 'metro'].google)} /> : <M>後面接一塊有地點的積木，就能查路線。</M>}</>}
@@ -80,7 +82,7 @@ export function ItemBody({ b, i, bare }: { b: Bundle; i: Item; bare?: boolean })
 export function BlockSheet({ b, i, at, onClose, onEdit, onNudge, onJoin, onRemove }: { b: Bundle; i: Item; at: Block | null; onClose: () => void; onEdit?: () => void; onNudge?: (min: number) => void; onJoin?: (() => void) | null; onRemove?: () => void }) { // 沒有 onEdit:只能看
   const { run } = useStore(), d = i.data ?? {};
   return <Sheet title={i.title} onClose={onClose}>
-    <Row style={{ marginBottom: 12 }}><View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: KIND[i.kind].color }} /><M style={{ fontSize: 15 }}>{join([KIND[i.kind].name, at ? range(at.from, at.to) : null, d.address ?? i.area], '  ')}</M></Row>
+    <Row style={{ marginBottom: 12 }}><View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: KIND[i.kind].color }} /><M style={{ fontSize: 15 }}>{join([KIND[i.kind].name, at ? (flight(i) ? `${toHM(at.from)}  ${flight(i)}` : range(at.from, at.to)) : null, d.address ?? i.area], '  ')}</M></Row>
     <ItemBody b={b} i={i} />
     {at && onNudge && <><B style={{ marginTop: 14, marginBottom: 8 }}>移動時間</B><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Btn small kind="soft" title="早 30 分" onPress={() => onNudge(-30)} /><Btn small kind="soft" title="早 5 分" onPress={() => onNudge(-5)} /><Btn small kind="soft" title="晚 5 分" onPress={() => onNudge(5)} /><Btn small kind="soft" title="晚 30 分" onPress={() => onNudge(30)} />
