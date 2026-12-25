@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { View } from 'react-native';
-import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { findCity, type Scene as Kind } from '../data/places.ts';
+import { marks } from './landmarks.ts';
+import { Sight } from './Sight';
 
-// 旅程封面插圖：原創的簡單幾何風景，依目的地類型換景。
+// 目的地插圖:原創的幾何風景,照目的地換景,有地標的城市放上地標。照片載入前、載不到、沒網路時都看這張。
 export function sceneOf(dest: string): Kind {
   const c = findCity(dest); if (c) return c.scene;
   if (/沖繩|海|島|澎湖|墾丁|峇里|普吉|長灘|關島|馬爾地夫/.test(dest)) return 'beach';
@@ -10,49 +13,39 @@ export function sceneOf(dest: string): Kind {
   if (/奈良|金澤|吳哥|清邁|西安/.test(dest)) return 'temple';
   return 'city';
 }
-const PAL: Record<Kind, [string, string, string, string, string, string]> = {
-  // 天空上、天空下、太陽、遠景、中景、近景
-  city: ['#D6DCD8', '#F8F9F8', '#F7D32E', '#BFC8C2', '#7D9085', '#171C19'],
-  temple: ['#DAD9D2', '#F9F8F5', '#F7D32E', '#C6CBC2', '#8B9A8D', '#171C19'],
-  beach: ['#D3DEE0', '#F8FAF9', '#F7D32E', '#B4C7C7', '#7FA19E', '#171C19'],
-  mountain: ['#D4DBD9', '#F9FAF9', '#F7D32E', '#BBC5C0', '#76897F', '#171C19'],
-};
+const SKY: Record<Kind, [string, string, string]> = { city: ['#3F78B5', '#A9CFEA', '#F1EBDF'], temple: ['#5B86B4', '#C3D9E6', '#F6E6D2'], beach: ['#3B8CC4', '#A5DAEC', '#EEF4EC'], mountain: ['#4A7FB8', '#B4D4EA', '#EDF1EE'] };
+/** 固定的亂數:同一個地方每次畫出來都一樣 */
+const seed = (s: string) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; return ((h >>> 0) % 1000) / 1000; }; };
+/** 一排樓:寬窄高低不一,中間讓出一塊給地標 */
+function towers(rnd: () => number, base: number, low: number, high: number, wide: number, gap?: [number, number]) {
+  let d = `M0 200V${base}`, x = 0; const win: string[] = [];
+  while (x < 400) { const w = Math.round(wide * (0.6 + rnd() * 0.9)), inGap = gap && x + w > gap[0] && x < gap[1], y = Math.round(base - (inGap ? low * 0.4 : low + rnd() ** 1.7 * (high - low))); d += `V${y}h${w}`; if (rnd() > 0.7 && !inGap) d += `v-5h-2v5`; for (let k = y + 6; k < 190; k += 8) for (let q = x + 3; q < x + w - 3; q += 5) if (rnd() > 0.55) win.push(`M${q} ${k}h2v3h-2z`); x += w; }
+  return { d: `${d}V200Z`, win: win.join('') };
+}
 let n = 0;
-export function Scene({ dest, height = 150 }: { dest: string; height?: number }) {
-  const k = sceneOf(dest), [a, b, sun, far, mid, near] = PAL[k], id = `sky${k}${n++ % 1000}`;
+export function Scene({ dest, height = 150, at = 300 }: { dest: string; height?: number; /** 地標放在哪裡(0 到 400),右下要放字時往左移 */ at?: number }) {
+  const k = sceneOf(dest), [a, b, z] = SKY[k], id = useMemo(() => `sc${n++}`, []), m = useMemo(() => marks().find((x) => dest.startsWith(x.name)) ?? null, [dest]), fuji = /東京|橫濱|富士|箱根/.test(dest);
+  const art = useMemo(() => { const r = seed(dest); return { hill: r() * 60, far: towers(r, 158, 12, 46, 13), mid: towers(r, 172, 14, 52, 17, m ? [at - 30, at + 30] : undefined), near: towers(r, 192, 10, 40, 24, m ? [at - 38, at + 38] : undefined) }; }, [dest, m, at]), city = k === 'city' || (k === 'mountain' && !!m);
   return (
-    <View aria-hidden style={{ height, overflow: 'hidden' }}>
-      <Svg width="100%" height="100%" viewBox="0 0 400 160" preserveAspectRatio="xMidYMax slice">
-        <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={a} /><Stop offset="1" stopColor={b} /></LinearGradient></Defs>
-        <Rect width="400" height="160" fill={`url(#${id})`} />
-        <Circle cx={k === 'beach' ? 280 : 300} cy="66" r="30" fill={sun} />
-        <Path d="M36 44h46a9 9 0 0 0-3-17 15 15 0 0 0-28-3 11 11 0 0 0-15 20zM182 30h30a6 6 0 0 0-2-11 10 10 0 0 0-19-2 7 7 0 0 0-9 13z" fill="#fff" opacity="0.55" />
-        {k === 'city' && <>
-          {dest.includes('東京') && <><Path d="M0 112 L92 62 L108 62 L200 112 Z" fill={far} /><Path d="M82 67.500 L92 62 L108 62 L118 67.500 L108 73 L100 67 L91 73 Z" fill="#fff" opacity="0.85" /></>}
-          <Path d="M0 160V104h26V90h30v22h18V84h22v30h30V96h26v18h20V88h24v24h34V98h24v16h28V80h26v28h30V94h32v66z" fill={mid} />
-          {dest.includes('東京') ? <><Path d="M236 126l12-50 3-24 3 24 12 50h-6l-5-14h-8l-5 14z" fill={sun} /><Path d="M243 96h16v4h-16z" fill="#fff" /></> : <><Path d="M224 134l22-46 22 46" fill="none" stroke={near} strokeWidth="4" /><Circle cx="246" cy="88" r="31" fill="none" stroke="#fff" strokeWidth="3" /><Path d="M246 57v62M215 88h62M224 66l44 44M268 66l-44 44" stroke="#fff" strokeWidth="1.5" />{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <Circle key={i} cx={246 + 31 * Math.cos((i * Math.PI) / 4)} cy={88 + 31 * Math.sin((i * Math.PI) / 4)} r="5" fill={i % 2 ? '#fff' : sun} />)}</>}
-          <Path d="M0 160v-30h34v-10h26v18h40v-26h22v20h48v-12h26v16h52v-10h30v12h44v-24h28v18h50v28z" fill={near} />
-          <G fill={b} opacity="0.8">{[14, 44, 70, 108, 150, 180, 300, 334, 366].map((x, i) => <Rect key={x} x={x} y={136 + (i % 3) * 5} width="5" height="6" />)}</G>
-        </>}
-        {k === 'temple' && <>
-          <Path d="M0 118q60-46 130-22t120-12 150 30v46H0z" fill={far} /><Path d="M0 134q80-30 170-10t230-8v44H0z" fill={mid} />
-          <Path d="M96 160v-18h72v18zM88 142q22-4 26-16h36q4 12 26 16zM104 126v-12h56v12zM98 114q18-3 22-14h24q4 11 22 14zM116 100V90h32v10zM110 90q14-3 20-14l2-14 2 14q6 11 20 14z" fill={near} />
-          <Path d="M284 160v-46h7v46zM329 160v-46h7v46zM274 104q36 7 72 0l2 7q-38 7-76 0zM282 119h56v5h-56z" fill={sun} />
-          <Path d="M0 160v-8q100-10 200-4t200 0v12z" fill={near} />
-        </>}
-        {k === 'beach' && <>
-          <Path d="M0 108h400v52H0z" fill={far} /><Path d="M40 108q36-26 80-4l10 4z" fill={mid} /><Path d="M0 122q50-8 100 0t100 0 100 0 100 0v38H0z" fill={mid} />
-          <Path d="M0 146q120-22 240-6t160-2v22H0z" fill={near} />
-          <Path d="M338 150q-6-38 6-66l5 2q-10 28-4 64z" fill="#171C19" /><Path d="M346 86q-22-16-42 4 20-6 42-4zM346 86q-14-26-38-20 24 4 38 20zM346 86q4-26 30-24-22 6-30 24zM346 86q24-12 40 10-20-12-40-10z" fill="#3C5A49" />
-          <Path d="M178 118l22-30v30zM204 118V92l16 26zM172 121h54l-8 9h-38z" fill="#fff" />
-        </>}
-        {k === 'mountain' && <>
-          <Path d="M0 126 70 66l40 34 60-66 74 74 46-34 110 62v24H0z" fill={far} /><Path d="M170 34l22 22-12 8-10-7-12 9-9-9zM70 66l14 12-9 5-7-4-9 6-4-5z" fill="#fff" opacity="0.9" />
-          <Path d="M0 160v-26l60-22 60 18 90-30 80 30 110-20v50z" fill={mid} />
-          <Path d="M214 100v-22h-3v-5h4l5-22 5 22h4v5h-3v22z" fill={near} />
-          <Path d="M0 160v-10q200-24 400 0v10z" fill={near} />
-          <G fill={near}>{[24, 46, 316, 344, 372].map((x) => <Path key={x} d={`M${x} 156l9-28 9 28z`} />)}</G>
-        </>}
+    <View aria-hidden style={{ height, overflow: 'hidden', backgroundColor: b }}>
+      <Svg width="100%" height="100%" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice">
+        <Defs>
+          <LinearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={a} /><Stop offset="0.55" stopColor={b} /><Stop offset="0.8" stopColor={z} /></LinearGradient>
+          <LinearGradient id={`${id}m`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#4B6A93" /><Stop offset="1" stopColor="#B7CADB" /></LinearGradient>
+          <LinearGradient id={`${id}h`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={z} stopOpacity={0} /><Stop offset="1" stopColor={z} stopOpacity={0.85} /></LinearGradient>
+          <LinearGradient id={`${id}w`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#7CC3DB" /><Stop offset="1" stopColor="#2F86B0" /></LinearGradient>
+        </Defs>
+        <Rect width="400" height="200" fill={`url(#${id}s)`} />
+        <G fill="#fff"><Ellipse cx={70 + art.hill} cy={42} rx={46} ry={5} opacity={0.5} /><Ellipse cx={104 + art.hill} cy={36} rx={26} ry={5} opacity={0.6} /><Ellipse cx={318 - art.hill / 2} cy={58} rx={40} ry={4} opacity={0.45} /></G>
+        {fuji ? <><Path d="M40 160C100 132 142 88 172 50Q178 43 184 45L192 43 200 46 210 43Q218 44 224 52C256 92 300 134 362 160Z" fill={`url(#${id}m)`} /><Path d="M172 50Q178 43 184 45L192 43 200 46 210 43Q218 44 224 52C232 62 240 72 249 82L240 79 234 90 226 78 218 94 209 80 200 97 191 80 183 92 175 78 166 88 160 77 147 82C156 72 164 60 172 50Z" fill="#fff" opacity={0.95} /></>
+          : k === 'mountain' ? <><Path d="M0 160L60 96 92 124 150 58 208 120 250 84 320 140 400 112V200H0Z" fill={`url(#${id}m)`} /><Path d="M150 58L172 82 160 80 152 92 142 80 130 81ZM60 96L73 108 63 107 57 114 47 110Z" fill="#fff" opacity={0.95} /></>
+          : <Path d={`M0 156Q${70 + art.hill} 118 150 142T300 136T400 146V200H0Z`} fill="#8FA9C4" opacity={0.7} />}
+        <Rect y={96} width="400" height="68" fill={`url(#${id}h)`} />
+        {city && <><Path d={art.far.d} fill="#8FA5BC" /><Path d={art.mid.d} fill="#6E879F" /><Path d={art.mid.win} fill="#DCE8F0" opacity={0.5} />{m && <G transform={`translate(${at} 178) scale(2.05)`}><Sight m={m} color /></G>}<Path d={art.near.d} fill="#4C6478" /><Path d={art.near.win} fill="#F4E3BE" opacity={0.75} /></>}
+        {k === 'beach' && <><Rect y={132} width="400" height="70" fill={`url(#${id}w)`} /><Path d="M22 132Q60 104 104 126L122 132Z" fill="#6F9A7C" /><Path d="M0 176Q110 150 230 168T400 160V200H0Z" fill="#F1E0B8" /><Path d="M0 171Q110 145 230 163T400 155" fill="none" stroke="#fff" strokeWidth={3} opacity={0.8} /><Path d="M196 148L216 118V148ZM220 148V122L236 148ZM190 150H242L236 157H198Z" fill="#fff" /><Path d="M330 186Q322 146 336 116L342 118Q332 148 339 186Z" fill="#7A5B41" /><Path d="M338 118Q312 100 292 122 316 114 338 118ZM338 118Q322 88 296 96 322 100 338 118ZM338 118Q342 88 370 92 346 100 338 118ZM338 118Q366 104 384 130 360 116 338 118Z" fill="#3E7D55" /></>}
+        {k === 'temple' && <><Path d="M0 164Q80 138 180 156T400 148V200H0Z" fill="#7FA083" /><Path d="M0 178Q100 160 210 172T400 166V200H0Z" fill="#587F63" />{m ? <G transform={`translate(${at - 10} 180) scale(2.1)`}><Sight m={m} color /></G> : <Path d="M262 182V166H334V182ZM254 164Q276 160 280 148H316Q320 160 342 164ZM270 148V136H326V148ZM264 136Q282 133 286 122H310Q314 133 332 136ZM282 122V112H314V122ZM276 112Q290 109 296 98L298 84 300 98Q306 109 320 112Z" fill="#8C4A3C" />}
+          <G>{[30, 62, 104, 150, 196, 366].map((x, i) => <G key={x}><Path d={`M${x - 1.5} ${182 - (i % 2) * 6}h3v14h-3z`} fill="#6B5140" /><Ellipse cx={x} cy={176 - (i % 2) * 6} rx={15 + (i % 3) * 3} ry={11 + (i % 2) * 2} fill={i % 2 ? '#F0B9C2' : '#E9A3B1'} /></G>)}</G></>}
+        {k === 'mountain' && !city && <><Path d="M0 178Q110 150 220 170T400 158V200H0Z" fill="#6E977A" /><G fill="#3F6B4F">{[24, 48, 70, 300, 326, 350, 378].map((x, i) => <Path key={x} d={`M${x - 11} ${190 - (i % 2) * 5}l11-32 11 32z`} />)}</G></>}
       </Svg>
     </View>
   );

@@ -277,7 +277,7 @@ function Joint({ y, w, phase, still, onDone }: { y: number; w: number; phase: 'n
   </View>;
 }
 function RailBtn({ icon: I, title, label, main, hot, disabled, onPress }: { icon: IconT; title: string; label: string; main?: boolean; hot?: boolean; disabled?: boolean; onPress: () => void }) {
-  const c = useC(), bg = hot ? c.badFill : main ? c.fill : c.soft, fg = hot || main ? c.onFill : c.ink;
+  const c = useC(), bg = hot ? c.badFill : main ? c.fill : c.float, fg = hot || main ? c.onFill : c.ink;
   return <Pressable role="button" aria-label={tr(label)} disabled={disabled} aria-disabled={disabled} onPress={() => { if (tapAllowed()) onPress(); }} style={({ pressed }) => ({ width: 68, height: 68, borderRadius: 24, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', gap: 2, transform: [{ scale: hot ? 1.12 : pressed ? 0.95 : 1 }] })}>
     <View style={{ alignItems: 'center', gap: 2, opacity: disabled ? 0.45 : 1 }}><I size={24} color={fg} strokeWidth={2.2} /><Text style={{ color: fg, fontSize: 14, lineHeight: 19, fontWeight: '700' }}>{title}</Text></View>
   </Pressable>;

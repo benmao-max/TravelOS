@@ -1,6 +1,7 @@
 import { tr, tx, sep } from '@/lib/i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { planDiff, type Diff } from '@/lib/planDiff.ts';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { addAsk, freeHands, memoOf } from '@core/memory.ts';
 import { canEdit, type Item } from '@core/types.ts';
@@ -12,16 +13,16 @@ import { daysOf, MemoryPeek } from '@/lib/MemoryCard';
 import { REPLAN } from '@/lib/acts.ts';
 import { logAct } from '@/lib/repo';
 import { useBundle, useStore } from '@/lib/store';
-import { buildDays } from '@/lib/timeline';
+import { buildDays, itemsOf } from '@/lib/timeline';
 import { useBusy } from '@/lib/useDirty';
 import { findCity } from '@/data/places.ts';
-import { B, Btn, Card, Empty, Field, Gap, H2, Loading, M, Screen, T, useAsk, useC } from '@/lib/ui';
+import { B, Btn, Card, Empty, Field, Gap, H2, Loading, M, Screen, T, useAsk, useC, Row, Tag } from '@/lib/ui';
 
 const rich = (i: Item) => !!(i.data?.guide || i.data?.todo?.length || i.data?.links?.length || i.data?.people?.length || i.data?.groups?.some((g) => g.steps.length));
 type Say = { said?: string; talk?: string };
 // 先看草稿、按下套用才會動到現有行程
 export default function PlanScreen() {
-  const { id, ask: preset } = useLocalSearchParams<{ id: string; ask?: string }>(), b = useBundle(id), c = useC(), router = useRouter(), ask = useAsk(), ok = useAiConsent(), { run, profile } = useStore();
+  const { id, ask: preset, say } = useLocalSearchParams<{ id: string; ask?: string; /** 從旅程頁說的一句話:照現在的行程改 */ say?: string }>(), b = useBundle(id), c = useC(), router = useRouter(), ask = useAsk(), ok = useAiConsent(), { run, profile } = useStore();
   const [draft, setDraft] = useState<Made | null>(null), [note, setNote] = useState<{ got: string[]; off: string[] } | null>(null), [stale, setStale] = useState(false), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [more, setMore] = useState(''), [saving, guard] = useBusy();
   const started = useRef(false), alive = useRef(true);
   const last = useRef<Say>({}), told = useRef(''), freed = useRef<string[]>([]);
@@ -29,7 +30,7 @@ export default function PlanScreen() {
   async function go(o: Say = {}) {
     if (!b) return; setBusy(true); setErr(null); last.current = o; const asks = memoOf(b.trip).asks;
     try {
-      const said = o.said?.trim() || o.talk, text = o.said ? tx`目前草稿：${JSON.stringify(draft?.plan.days.map((d) => ({ d: d.day_no, i: d.items.map((x) => `${x.start_time ?? ''} ${tr(x.title)}`) })) ?? []).slice(0, 5500)}\n調整：${o.said}` : o.talk;
+      const said = o.said?.trim() || o.talk, text = o.said ? tx`目前草稿：${JSON.stringify((draft?.plan.days ?? buildDays(b).map((d) => ({ day_no: d.day_no, items: itemsOf(b, d.day_no) }))).map((d) => ({ d: d.day_no, i: d.items.map((x) => `${x.start_time ?? ''} ${tr(x.title)}`) })) ?? []).slice(0, 5500)}\n調整：${o.said}` : o.talk;
       const r = await makePlan(b, { text, said: text && `${told.current}\n${said}`, always: profile.asks, freed: freed.current }, await ok()); if (!alive.current) return;
       if (said) told.current += `\n${said}`; const change = r.plan.change ?? []; freed.current = [...freed.current, ...change];
       setDraft(r); setStale(false); setMore(''); setNote(null);
@@ -37,7 +38,7 @@ export default function PlanScreen() {
       if ((got.length || change.length) && await run(() => editMemo(b.trip.id, (m, now) => got.reduce((x, t) => addAsk(x, newId(), t), freeHands({ ...m, asks: m.asks.filter((a) => !off.some((x) => x.id === a.id)) }, now, daysOf(now), change)))) && got.length && alive.current) setNote({ got, off: off.map((a) => a.text).filter((t) => !got.includes(t)) });
     } catch (e: any) { if (alive.current) setErr(e.message); } finally { if (alive.current) setBusy(false); }
   }
-  useEffect(() => { alive.current = true; if (b && canEdit(b) && !started.current) { started.current = true; go({ talk: preset }); } return () => { alive.current = false; }; }, [!!b]);
+  useEffect(() => { alive.current = true; if (b && canEdit(b) && !started.current) { started.current = true; go(say ? { said: say } : { talk: preset }); } return () => { alive.current = false; }; }, [!!b]);
   if (!b) return <Screen title="排行程"><T>找不到這趟旅程。</T></Screen>;
   if (!canEdit(b)) return <Screen title="排行程"><T>你在這趟旅程只能看，不能修改。</T></Screen>;
   const apply = () => guard(async () => {
@@ -48,6 +49,7 @@ export default function PlanScreen() {
     if (b.items.length && !(await ask({ title: '取代現有行程？', body: tx`目前的 ${b.items.length} 塊積木會換成這份草稿${b.share ? '，旅伴看到的也會一起換掉' : ''}。${lost.length ? tx`其中 ${lost.slice(0, 4).map((i) => tx`「${i.title}」`).join(sep())}${lost.length > 4 ? tx` 等 ${lost.length} 塊` : ''}的攻略、待辦或點名會一起消失，想留的可以先「存成我的積木」。` : ''}訂單和花費不受影響。`, yes: '取代', bad: lost.length > 0 }))) return;
     if (await run(() => applyPlan(b.trip.id, plan, freed.current))) { forgetSteps(b.trip.id); logAct(b.trip.id, REPLAN); router.replace({ pathname: '/trip/checklist', params: { id: b.trip.id, fresh: 'plan' } }); }
   });
+  const real = b.items.some((i) => !i.data?.leg && !['start', 'stay', 'memo', 'transport'].includes(i.kind)); // 原本就排過東西,才有得比
   // 用草稿模擬一次時間軸，把和訂單衝突的地方先指出來
   const sim = draft ? buildDays({ ...b, days: draft.plan.days.map((d) => ({ trip_id: b.trip.id, day_no: d.day_no, note: d.note })), items: draft.plan.days.flatMap((d) => d.items.map((x, i) => ({ ...x, id: `${d.day_no}-${i}`, trip_id: b.trip.id, day_no: d.day_no, sort_order: i, done: false }))) }) : [];
   const warn = sim.flatMap((d) => d.warnings.map((w) => tx`第 ${d.day_no} 天：${w}`));
@@ -57,6 +59,7 @@ export default function PlanScreen() {
       {err && !busy && <Empty title="這次沒有排成功" body={err}><Btn title="再試一次" onPress={() => go(last.current)} /></Empty>}
       {draft && !busy && <>
         <M style={{ marginBottom: 12, fontSize: 15 }}>{tx`${draft.source === 'ai' ? '由 AI 產生。' : tx`目前未連上 AI，由內建規則${findCity(b.trip.destination) ? '與景點資料' : ''}產生。`}營業時間、票價與交通請以官方資訊為準。`}</M>
+        {real && <DiffCard d={planDiff(b.items, draft.plan)} />}
         {note && <Card><B>{tx`記住了：${note.got.map((t) => tx`「${t}」`).join(sep())}`}</B>{note.off.length > 0 && <T style={{ fontSize: 15, marginTop: 4 }}>{tx`照新的要求，不再記得：${note.off.map((t) => tx`「${t}」`).join(sep())}`}</T>}</Card>}
         {draft.missed.length > 0 && <Card style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><B style={{ color: c.warn }}>有些你改過的放不進這份草稿</B><T style={{ fontSize: 15 }}>{tx`${draft.missed.map((t) => tx`「${tr(t)}」`).join(sep())}的時間人在路上，或超出旅程的天數。`}</T></Card>}
         <MemoryPeek b={b} onForget={() => setStale(true)} />
@@ -68,4 +71,10 @@ export default function PlanScreen() {
       </>}<Gap />
     </Screen>
   );
+}
+/** 這份草稿和現在的行程差在哪裡 */
+function DiffCard({ d }: { d: Diff }) {
+  const c = useC(), at = (x: { day: number; time: string | null }) => tx`第 ${x.day} 天${x.time ? ` ${x.time}` : ''}`, [all, setAll] = useState(false);
+  const rows = [...d.add.map((x) => ({ k: 'add', t: x.title, s: at(x) })), ...d.gone.map((x) => ({ k: 'gone', t: x.title, s: at(x) })), ...d.move.map((x) => ({ k: 'move', t: x.title, s: `${at(x.from)} → ${at(x.to)}` }))], TAG = { add: ['新增', 'tint'], gone: ['拿掉', 'soft'], move: ['改時間', 'warn'] } as const;
+  return <Card><H2>和現在的行程比</H2>{rows.length ? <><M style={{ marginBottom: 6 }}>{tx`新增 ${d.add.length}、拿掉 ${d.gone.length}、改時間 ${d.move.length}`}</M>{(all ? rows : rows.slice(0, 5)).map((x, i) => { const [name, tone] = TAG[x.k as keyof typeof TAG]; return <Row key={i} style={{ borderTopWidth: 1, borderColor: c.line, paddingVertical: 8 }}><View style={{ flex: 1 }}><B style={x.k === 'gone' ? { color: c.mu, textDecorationLine: 'line-through' } : undefined}>{x.t}</B><M>{x.s}</M></View><Tag text={name} tone={tone} /></Row>; })}{rows.length > 5 && <Btn small kind="text" title={all ? '收起' : tx`看全部 ${rows.length} 項`} onPress={() => setAll(!all)} />}</> : <M style={{ fontSize: 15 }}>景點和用餐都一樣，沒有改動。</M>}</Card>;
 }

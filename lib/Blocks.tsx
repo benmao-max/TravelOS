@@ -1,6 +1,9 @@
 // 積木的內容:小標籤、點開後的內容面板、我的積木、行程草稿。拖動與排列在 app/trip/canvas.tsx。
 import { toHM, toMin } from '@core/dates.ts';
 import { tripOn } from '@core/route.ts';
+import { countryOf } from './locale.ts';
+import { RideShot } from './components/RideShot';
+import { rideOf } from '../data/ridePhotos.ts';
 import { Text } from './Txt';
 import { tr, tx, join } from './i18n.ts';
 import { useEffect, useState } from 'react';
@@ -80,9 +83,10 @@ export function ItemBody({ b, i, bare }: { b: Bundle; i: Item; bare?: boolean })
 
 /** 點開一塊積木:看內容、微調時間、進設定 */
 export function BlockSheet({ b, i, at, onClose, onEdit, onNudge, onJoin, onRemove }: { b: Bundle; i: Item; at: Block | null; onClose: () => void; onEdit?: () => void; onNudge?: (min: number) => void; onJoin?: (() => void) | null; onRemove?: () => void }) { // 沒有 onEdit:只能看
-  const { run } = useStore(), d = i.data ?? {};
+  const { run } = useStore(), d = i.data ?? {}, land = countryOf(tripOn(b.trip, i.day_no));
   return <Sheet title={i.title} onClose={onClose}>
     <Row style={{ marginBottom: 12 }}><View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: KIND[i.kind].color }} /><M style={{ fontSize: 15 }}>{join([KIND[i.kind].name, at ? (flight(i) ? `${toHM(at.from)}  ${flight(i)}` : range(at.from, at.to)) : null, d.address ?? i.area], '  ')}</M></Row>
+    {i.kind === 'transport' && d.mode && rideOf(d.mode, land) && <View style={{ marginBottom: 12 }}><RideShot mode={d.mode} country={land} height={150} /></View>}
     <ItemBody b={b} i={i} />
     {at && onNudge && <><B style={{ marginTop: 14, marginBottom: 8 }}>移動時間</B><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Btn small kind="soft" title="早 30 分" onPress={() => onNudge(-30)} /><Btn small kind="soft" title="早 5 分" onPress={() => onNudge(-5)} /><Btn small kind="soft" title="晚 5 分" onPress={() => onNudge(5)} /><Btn small kind="soft" title="晚 30 分" onPress={() => onNudge(30)} />

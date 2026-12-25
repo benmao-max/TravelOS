@@ -6,14 +6,14 @@ const TEXT = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/, HAN = /[\u3400-\u9fff]
 const list = (d) => fs.readdirSync(path.join(root, d)).flatMap((f) => { const p = `${d}/${f}`; return fs.statSync(path.join(root, p)).isDirectory() ? list(p) : /\.tsx?$/.test(f) ? [p] : []; });
 const SERVER = ['ai/index.ts', 'travel/index.ts', 'flight/index.ts', 'delete-account/index.ts', '_shared/server.ts', '_shared/travel.ts', '_shared/validate.ts', '_shared/types.ts'].map((f) => `supabase/functions/${f}`);
 // 不是畫面文字的檔案:文字解析規則、地名比對、給 AI 的指令
-const SKIP = /lib\/(parse|locale|geo|globe|i18n|Txt|ways)\.tsx?$/, ONLY_TX = /lib\/(journey|airports)\.ts$/, PROMPT = /^(在機場內轉機需不需要|需不需要簽證或電子許可、|你是|幫.+旅客$|持|（使用者)/;
+const SKIP = /lib\/(parse|locale|geo|globe|i18n|Txt|ways|earth|shapes)\.tsx?$/, ONLY_TX = /lib\/(journey|airports)\.ts$/, PROMPT = /^(在機場內轉機需不需要|需不需要簽證或電子許可、|你是|幫.+旅客$|持|（使用者)/;
 // 刻意不翻的:原文菜名、外文網站名稱、只給程式判斷用的符號
-const KEEP = new Set(['，', '小美', '阿哲', 'さくら', 'けん', '寿司', '湯豆腐', '抹茶スイーツ', '京料理', 'たこ焼き', 'サンプル上野ホテル', '東京都台東区東上野 6-0-0（架空の住所）', '天ぷら定食', '海老天丼', '茶碗蒸し', '抹茶アイス', 'お好み焼き', '串カツ', '外務省 海外安全ホームページ', '、', '｜', 'C 組', '；午餐可以在園區內吃']);
+const KEEP = new Set(['蒼空 翔', '，', '小美', '阿哲', 'さくら', 'けん', '寿司', '湯豆腐', '抹茶スイーツ', '京料理', 'たこ焼き', 'サンプル上野ホテル', '東京都台東区東上野 6-0-0（架空の住所）', '天ぷら定食', '海老天丼', '茶碗蒸し', '抹茶アイス', 'お好み焼き', '串カツ', '外務省 海外安全ホームページ', '、', '｜', 'C 組', '；午餐可以在園區內吃']);
 // 存進資料裡的固定句型(顯示時由 lib/i18n.ts 的 SHAPES 翻譯),所以維持中文
 const STORED = /之旅`$|的住宿`|市區探索`$|一帶`$|可以試試：|^`外幣 | 組`$|前往\$\{mine/;
 export function scan() {
   const found = new Map(), raw = []; const put = (k, f) => { const t = k.trim(); if (TEXT.test(t) && !KEEP.has(t) && !found.has(t)) found.set(t, f); };
-  for (const f of [...list('app'), ...list('lib'), 'data/demo.ts', ...SERVER]) {
+  for (const f of [...list('app'), ...list('lib'), 'data/demo.ts', 'data/ridePhotos.ts', ...SERVER]) {
     if (SKIP.test(f)) continue; const src = ts.createSourceFile(f, read(f), ts.ScriptTarget.Latest, true, f.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS), server = f.startsWith('supabase');
     const tagged = (x) => ts.isTaggedTemplateExpression(x.parent) && x.parent.tag.getText() === 'tx';
     const visit = (x) => {

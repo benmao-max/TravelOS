@@ -172,4 +172,9 @@ export function parseOffline(text: string, today = todayStr()): TripDraft {
 }
 const HAN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
 /** 話裡有沒有提到第幾天 */
+/** 只說了幾天、沒說哪天出發:「五天四夜」「玩 5 天」「一日」「5 days」「4박 5일」。選好出發日後用來帶出回程 */
+export function daysIn(text: string): number | null {
+  const t = (lang() !== 'zh' ? foreign(text) : text).normalize('NFKC'), num = (s: string) => (/^\d+$/.test(s) ? Number(s) : cnNum(s)), d = t.match(new RegExp(`(${NUM})\\s*(?:天|일|日(?!本|幣|圓|元|\\d))(?!後|前|內)`)), e = t.match(new RegExp(`(${NUM})\\s*(?:晚|夜)`));
+  if (d && /月\s*$|\/\s*$/.test(t.slice(0, d.index))) return null; const n = d ? num(d[1]) : e ? (num(e[1]) ?? 0) + 1 : null; return n && n >= 1 && n <= 60 ? n : null;
+}
 export const saysDay = (text: string, d: number) => new RegExp(`第\\s*(${d}${HAN[d] ? `|${HAN[d]}` : ''})\\s*天|\\bday\\s*${d}(?!\\d)|(^|\\D)${d}\\s*(日目|일째|일차)`, 'i').test(text) || (d === 1 && /(first|頭一)\s*(day|天)|初日|첫날/i.test(text)) || (d === 2 && /second day/i.test(text)) || (d === 3 && /third day/i.test(text));

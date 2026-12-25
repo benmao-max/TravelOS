@@ -16,7 +16,8 @@ import { autoTitle, hasPos, MODE, neighbor, parseSteps, roughMin, stepsText, sug
 import { mapGo } from '@/lib/links';
 import { KIND, KINDS } from '@/lib/meta';
 import { PinPicker } from '@/lib/PinPicker';
-import { whereIs } from '@/lib/locale.ts';
+import { countryOf, whereIs } from '@/lib/locale.ts';
+import { RidePick } from '@/lib/components/RidePick';
 import { useBundle, useStore } from '@/lib/store';
 import { dayOptions } from '@/lib/timeline';
 import { useBusy, useDirty } from '@/lib/useDirty';
@@ -91,7 +92,7 @@ export default function ItemForm() {
       {kind === 'start' && !old && others.some((i) => i.kind === 'start') && <Card><T>這天已經有出發積木了。這塊會當成「再次出發」，例如回飯店休息後再出門。</T></Card>}
       {kind === 'transport' && <>
         <Card><T>{prev?.title ?? '上一站'} → {next?.title ?? '下一站'}</T><M>{rough ? tx`粗估 ${rough} 分鐘（依直線距離推算）` : '前後兩塊都有標點時，會幫你粗估時間。'}</M></Card>
-        <Label>乘坐工具</Label><Chips label="乘坐工具" items={(Object.keys(MODE) as Mode3[]).map((k) => [k, MODE[k].name] as const)} value={realMode} onChange={(k) => { setMode(k); const r = roughMin(prev, next, k); if (r) setDur(String(r)); }} />
+        <Label>乘坐工具</Label><RidePick country={countryOf(tripOn(b.trip, d))} value={realMode} onChange={(k) => { setMode(k); const r = roughMin(prev, next, k); if (r) setDur(String(r)); }} />
         {place(next) ? <LinkBtn title={tx`在 Google 地圖查${MODE[realMode].name}路線`} url={mapGo(place(prev), place(next), MODE[realMode].google)} style={{ marginBottom: 16 }} /> : null}
         <Field label="選好的路線（選填）" value={line} onChangeText={setLine} maxLength={200} multiline placeholder={tr('例：銀座線 淺草→澀谷，2 號出口')} />
       </>}

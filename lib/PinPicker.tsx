@@ -49,7 +49,7 @@ export function PinPicker({ city, home, value, near, extra, onClose, onPick }: {
   return (
     <FullSheet title="選擇位置" onClose={onClose}>
       <Row style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-        <TextInput aria-label={tr('搜尋地址或景點')} value={q} onChangeText={(v) => { setQ(v); setHits(null); }} onSubmitEditing={search} returnKeyType="search" placeholder={tr('輸入地址、景點，或貼 Google 地圖連結')} placeholderTextColor={c.mu} style={{ flex: 1, minWidth: 0, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.soft, color: c.ink, paddingHorizontal: 14, fontSize: 16 }} />
+        <TextInput aria-label={tr('搜尋地址或景點')} value={q} onChangeText={(v) => { setQ(v); setHits(null); }} onSubmitEditing={search} returnKeyType="search" placeholder={tr('輸入地址、景點，或貼 Google 地圖連結')} placeholderTextColor={c.mu} style={{ flex: 1, minWidth: 0, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.float, color: c.ink, paddingHorizontal: 14, fontSize: 16 }} />
         {busy ? <View style={{ width: 44, alignItems: 'center' }}><ActivityIndicator color={c.brand} /></View> : <IconBtn icon={Search} label="搜尋" color={c.brand} onPress={search} />}
         {canLocate && <IconBtn icon={Locate} label="用目前位置" color={c.brand} onPress={() => { setBusy(true); here().then((p) => { setFocus({ ...p, k: Date.now() }); moved(p.lat, p.lng); }).catch((e) => toast(e.message, 'bad')).finally(() => setBusy(false)); }} />}
       </Row>

@@ -161,7 +161,10 @@ AI 沒照做時由 `lib/memory.ts` 補正:移除過的拿掉,加的和改過時�
 |---|---|
 | 背景的地球(大小、位置、每頁多淡、轉多快) | `lib/GlobeView.tsx` 的 `GlobeHost`、`SHOW` |
 | 地球上的主要城市與地標(38 個,自己畫的圖形) | `lib/landmarks.ts` 的 `LIST`;排前面的優先顯示 |
-| 地球的全彩配色、每個國家屬於哪一種顏色 | `lib/hue.ts`;動畫多長在 `lib/GlobeView.tsx` 的 `BLOOM`、`FADE` |
+| 放大後的精細海岸線與國界:幾倍用哪一級、怎麼畫 | `lib/shapes.ts` 的 `LEVELS`;資料在 `public/shapes/`,產生方式在 `scripts/shapes/run.sh` |
+| 地球可以縮放的範圍、幾倍以上出現圖釘 | `lib/GlobeView.tsx` 的 `MIN`、`MAX`、`PIN` |
+| 立體地球的顏色、光線、大氣、國界濃淡 | `lib/earth.ts` 的著色器(手機、網頁共用);手機載入在 `lib/EarthGL.tsx`、網頁在 `lib/EarthGL.web.tsx` |
+| 平面版地球(備援)的全彩配色、每個國家屬於哪一種顏色 | `lib/hue.ts`;動畫多長在 `lib/GlobeView.tsx` 的 `BLOOM`、`FADE` |
 | 「探索」的地球:轉動、點選、圖釘、出發 | `lib/GlobeView.tsx` 的 `GlobeFront`、`app/(tabs)/explore.tsx`、計算在 `lib/globe.ts` |
 | 旅行模式的主畫面 | `app/trip/live.tsx`、每天的步驟在 `lib/journey.ts` |
 | 航班、導航、餐廳、飯店、景點畫面 | `lib/live/` 裡的 `FlightView`、`NavView`、`FoodView`、`HotelView`、`StopView` |
@@ -177,6 +180,7 @@ AI 沒照做時由 `lib/memory.ts` 補正:移除過的拿掉,加的和改過時�
 | 怎麼飛的卡片、上網查航班 | `lib/FlyCheck.tsx` |
 | 住宿積木:哪幾晚、放哪裡、換成飯店 | `lib/stay.ts` |
 | 出發前清單 | `app/trip/checklist.tsx`、要訂哪些在 `lib/checklist.ts`、簽證在 `lib/visa.ts` |
+| 旅程總覽的路線、每日行程、一句話請 AI 改 | `lib/components/` 的 `RouteTimeline`、`DayPlan`、`AskEdit`;資料在 `lib/tripRoute.ts`、`lib/planDiff.ts` |
 | 還沒訂的住宿在旅行模式的畫面 | `lib/live/StayView.tsx` |
 | AI 記得什麼:比對、清單、給 AI 看的那段文字 | `supabase/functions/_shared/memory.ts` |
 | AI 沒照做時怎麼補正 | `lib/memory.ts` |
@@ -249,5 +253,9 @@ App 關閉時的航班變動推播(目前要開著 App 才會更新)、App 關�
 - **航線快照 `data/routes.json`:來自 [Jonty/airline-route-data](https://github.com/Jonty/airline-route-data),作者沒有標示授權。上架前要先取得同意,或換成有授權的資料再重跑 `scripts/routes.mjs`。**只有這一個檔案用到,換掉不影響其他程式。
 - 網頁試用版的街道:© OpenStreetMap 貢獻者,ODbL 授權,資料是 2020 年 5 月的版本,放在 `public/maps/`。畫面上的「© OpenStreetMap」標示不能拿掉。手機版沒有用到。
 - 城市與國家的英日韓文名稱:Natural Earth,部分景點手動補上。
+- 立體地球:衛星影像是 NASA Blue Marble Next Generation(含地形與海底地形,公有領域),存成 `public/earth/day.jpg`;`public/earth/data.jpg` 是我們自己算的,紅色是海、綠色是地形明暗、藍色是國界。兩張都是 4096×2048。手機用 `expo-gl` 畫,加了 `expo-gl` 與 `expo-asset` 兩個套件,**更新後要重新 `npm install`**。顯示晶片不支援、圖載不到或中途斷掉時,自動換回原本的平面版。**還沒在實體手機上測過。**
+- 放大後的海岸線與國界:OpenStreetMap 資料(ODbL,取自 npm 的 `@geo-maps/countries-land-100m`,2017 年版),簡化成三級、切成 162 個檔案,共約 12 MB。網頁放大到哪裡才載入哪裡;手機包在 App 裡,用到才執行。放大時畫面左上標「© OpenStreetMap」,「我的 → 照片來源與授權」也有說明。**這份資料要保留出處;如果公開散布改過的資料,也要用 ODbL。** 邊界僅供參考,不代表立場。
+- 交通工具照片:只有日本、台灣、韓國、香港、英國有,都是當地的車,放在 `public/rides/`,來自 Wikimedia Commons,授權同樣可以商用。是示意照片,不是使用者要搭的那一班。其他國家、還有這幾區沒有照片的交通工具,照舊畫圖示。要加地區:放圖檔,改 `data/ridePhotos.ts`(含 `REGIONS`)與 `lib/rideImages.ts`。
+- 目的地照片:30 個城市內建在 `public/photos/`,來自 Wikimedia Commons,都是 CC BY、CC BY-SA、CC0 或公有領域。圖上標作者,授權與原圖連結在「我的 → 照片來源與授權」,出處記在 `data/cityPhotos.ts`。換照片時這個檔案、`lib/cityImages.ts` 和圖檔要一起改。其他城市用到時才上網找,**不是逐張看過的**,找不到就用插圖。
 - 餐點示意照片:Wikimedia Commons,只用 CC、公有領域授權,畫面上會標作者與授權。
 - 路線與餐廳照片:Google Maps Platform。飛機照片與航班:AeroDataBox。

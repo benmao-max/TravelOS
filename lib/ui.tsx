@@ -12,8 +12,16 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import X from 'lucide-react-native/icons/x';
 
-// ---------- 色彩：白與灰佔八成以上。綠是「可以按、已選取」,黃是「現在、提醒」,黑只給導覽列與最重要的浮動按鈕 ----------
-const LIGHT = { bg: '#DDDFDD', card: '#ECEEEC', soft: '#FFFFFF', edge: '#FAFBFA', ink: '#141715', mu: '#505752', line: '#CFD4CF', brand: '#20623C', fill: '#2D7A4C', onFill: '#FFFFFF', accent: '#6E5200', accentFill: '#F7D32E', onAccent: '#141715', accentSoft: '#FBF0BD', ok: '#1D6A3E', okSoft: '#CFE6D6', warn: '#8A4600', warnSoft: '#FAE3C2', bad: '#AF372B', badFill: '#B53B2F', night: '#111312', onNight: '#D9DDDA' };
+// ---------- 設計規範:改外觀先改這裡 ----------
+/** 色彩。白與灰佔八成以上;綠是「可以按、已選取」;黃只給提醒。
+ *  bg 頁面底、card 卡片、float 浮在底色/地球/地圖上的白面、soft 卡片裡外都看得到的灰填色、edge 卡片細邊 */
+const LIGHT = { bg: '#F1F3F0', card: '#FFFFFF', float: '#FFFFFF', soft: '#E6EAE6', edge: '#E1E6E1', ink: '#202522', mu: '#59615B', line: '#DCE1DC', brand: '#1F6A42', fill: '#287A50', onFill: '#FFFFFF', accent: '#7A5200', accentFill: '#E8B84A', onAccent: '#202522', accentSoft: '#FBF1D9', ok: '#1F6A42', okSoft: '#E0EFE5', warn: '#8A4B00', warnSoft: '#FBEBD0', bad: '#B3362A', badFill: '#B3362A', night: '#1B201D', onNight: '#D9DDDA' };
+/** 圓角:s 小圖示格、m 輸入框與小格、l 卡片、xl 底部面板與大輸入列、pill 按鈕 */
+export const R = { s: 12, m: 16, l: 22, xl: 28, pill: 999 } as const;
+/** 間距以 4 為單位 */
+export const S = { xs: 4, s: 8, m: 12, l: 16, xl: 24 } as const;
+/** 陰影只給浮在地球、地圖或內容上面的東西;放在頁面裡的卡片只用細邊 */
+export const FLOAT = { boxShadow: '0 1px 2px rgba(27,32,29,0.06), 0 6px 20px rgba(27,32,29,0.09)' } as const;
 export type Theme = typeof LIGHT;
 const ThemeCtx = createContext<Theme>(LIGHT);
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -32,7 +40,7 @@ const mk = (size: number, weight: TextStyle['fontWeight'], lh: number, color: 'i
   const c = useC();
   return <Text role={heading ? 'heading' : undefined} numberOfLines={lines} style={[{ fontSize: size, fontWeight: weight, lineHeight: lh, color: c[color] }, style]}>{children}</Text>;
 };
-export const H1 = mk(28, '800', 36, 'ink', true);
+export const H1 = mk(29, '700', 37, 'ink', true);
 export const H2 = mk(18, '700', 26, 'ink', true);
 export const T = mk(16, '400', 24, 'ink');
 export const B = mk(16, '600', 24, 'ink');
@@ -94,17 +102,17 @@ export function FullSheet({ title, children, onClose }: { title: string; childre
 }
 export function Card({ children, style, onPress, label }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; label?: string }) {
   const c = useC();
-  const s = [{ backgroundColor: c.card, borderRadius: 26, padding: 18, marginBottom: 14, borderWidth: 1.5, borderColor: c.edge, shadowColor: '#3A423C', shadowOpacity: 0.07, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 1 }, style];
+  const s = [{ backgroundColor: c.card, borderRadius: R.l, padding: 18, marginBottom: S.m, borderWidth: 1, borderColor: c.edge }, style];
   return onPress ? <Pressable role="button" aria-label={tr(label)} onPress={() => { if (tapAllowed()) onPress(); }} style={({ pressed }) => [s, pressed && { opacity: 0.75 }]}>{children}</Pressable> : <View style={s}>{children}</View>;
 }
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8 }, style]}>{children}</View>;
 export const Gap = ({ h = 12 }: { h?: number }) => <View style={{ height: h }} />;
 
-type BtnP = { title: string; onPress?: () => void; kind?: 'main' | 'accent' | 'soft' | 'text' | 'bad' | 'danger'; icon?: IconT; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; small?: boolean };
+type BtnP = { title: string; onPress?: () => void; kind?: 'main' | 'tint' | 'soft' | 'text' | 'bad' | 'danger'; icon?: IconT; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; small?: boolean };
 export function Btn({ title, onPress, kind = 'main', icon: I, busy, disabled, style, small }: BtnP) {
   const c = useC(), api = useContext(ApiCtx);
-  const bg = { main: c.fill, accent: c.accentFill, soft: c.soft, text: 'transparent', bad: 'transparent', danger: c.badFill }[kind];
-  const fg = { main: c.onFill, accent: c.onAccent, soft: c.ink, text: c.brand, bad: c.bad, danger: c.onFill }[kind];
+  const bg = { main: c.fill, tint: c.okSoft, soft: c.soft, text: 'transparent', bad: 'transparent', danger: c.badFill }[kind];
+  const fg = { main: c.onFill, tint: c.brand, soft: c.ink, text: c.brand, bad: c.bad, danger: c.onFill }[kind];
   return (
     <Pressable role="button" aria-disabled={busy || disabled} disabled={busy || disabled} onPress={() => { if (!tapAllowed()) return; api.clearBad(); onPress?.(); }}
       style={({ pressed }) => [{ minHeight: small ? 44 : 52, borderRadius: 26, paddingHorizontal: small ? 16 : 20, paddingVertical: 8, backgroundColor: bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }, style]}>
@@ -114,20 +122,20 @@ export function Btn({ title, onPress, kind = 'main', icon: I, busy, disabled, st
   );
 }
 /** 外部連結。網頁上必須是真正的 <a>，否則在嵌入環境會被瀏覽器擋下 */
-export function LinkBtn({ title, url, icon: I, kind = 'soft', style, small }: { title: string; url: string; icon?: IconT; kind?: 'main' | 'soft' | 'accent' | 'text'; style?: ViewStyle; small?: boolean }) {
+export function LinkBtn({ title, url, icon: I, kind = 'soft', style, small }: { title: string; url: string; icon?: IconT; kind?: 'main' | 'soft' | 'tint' | 'text'; style?: ViewStyle; small?: boolean }) {
   const c = useC(), toast = useToast();
-  const bg = { main: c.fill, accent: c.accentFill, soft: c.soft, text: 'transparent' }[kind], fg = { main: c.onFill, accent: c.onAccent, soft: c.ink, text: c.brand }[kind];
+  const bg = { main: c.fill, tint: c.okSoft, soft: c.soft, text: 'transparent' }[kind], fg = { main: c.onFill, tint: c.brand, soft: c.ink, text: c.brand }[kind];
   if (Platform.OS === 'web') return createElement('a', { href: url, target: '_blank', rel: 'noopener noreferrer', onClick: (e: { preventDefault(): void }) => { if (!tapAllowed()) e.preventDefault(); }, style: { display: 'flex', boxSizing: 'border-box', minHeight: small ? 44 : 52, alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 26, padding: '8px 18px', background: bg, color: fg, fontSize: small ? 15 : 16, fontWeight: 700, textDecoration: 'none', fontFamily: 'inherit', textAlign: 'center', ...(style as object) } }, I ? <I key="i" size={18} color={fg} /> : null, tr(title));
   return <Btn title={title} icon={I} kind={kind} small={small} style={style} onPress={() => { Linking.openURL(url).catch(() => toast('無法開啟連結', 'bad')); }} />;
 }
-/** round:放在灰底上的圓形白鈕 */
+/** round:浮在底色或地球上的圓形白鈕 */
 export function IconBtn({ icon: I, label, onPress, color, disabled, round }: { icon: IconT; label: string; onPress: () => void; color?: string; disabled?: boolean; round?: boolean }) {
   const c = useC();
-  return <Pressable role="button" aria-label={tr(label)} disabled={disabled} aria-disabled={disabled} onPress={() => { if (tapAllowed()) onPress(); }} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: round ? c.soft : undefined, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : pressed ? 0.5 : 1 })}><I size={20} color={color ?? c.mu} /></Pressable>;
+  return <Pressable role="button" aria-label={tr(label)} disabled={disabled} aria-disabled={disabled} onPress={() => { if (tapAllowed()) onPress(); }} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, ...(round ? { backgroundColor: c.float, borderWidth: 1, borderColor: c.edge } : null), alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : pressed ? 0.5 : 1 })}><I size={20} color={color ?? c.mu} /></Pressable>;
 }
-export function Tag({ text, tone = 'soft' }: { text: string; tone?: 'soft' | 'ok' | 'warn' | 'accent' }) {
+export function Tag({ text, tone = 'soft' }: { text: string; tone?: 'soft' | 'ok' | 'tint' | 'warn' | 'accent' }) {
   const c = useC();
-  const [bg, fg] = { soft: [c.soft, c.ink], ok: [c.fill, c.onFill], warn: [c.warnSoft, c.warn], accent: [c.accentFill, c.onAccent] }[tone];
+  const [bg, fg] = { soft: [c.soft, c.ink], ok: [c.fill, c.onFill], tint: [c.okSoft, c.brand], warn: [c.warnSoft, c.warn], accent: [c.accentFill, c.onAccent] }[tone];
   return <View style={{ backgroundColor: bg, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 4, alignSelf: 'flex-start' }}><Text style={{ color: fg, fontSize: 13, fontWeight: '700', lineHeight: 19 }}>{text}</Text></View>;
 }
 /** 網頁鍵盤操作:選項類元件要能用空白鍵切換 */
@@ -137,7 +145,7 @@ export function Chips<K extends string>({ items, value, onChange, label, scroll,
   const multi = Array.isArray(value);
   const body = items.map(([k, l]) => {
     const on = multi ? value.includes(k) : value === k;
-    return <Pressable key={k} role={multi ? 'checkbox' : 'radio'} aria-checked={on} onPress={(e) => { if (!isGhost(e)) onChange(k); }} {...space(() => onChange(k))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: on ? c.fill : c.soft, backgroundColor: on ? c.fill : c.soft }}><Text style={{ color: on ? c.onFill : c.ink, fontSize: 15, fontWeight: on ? '700' : '500' }} raw={raw}>{l}</Text></Pressable>;
+    return <Pressable key={k} role={multi ? 'checkbox' : 'radio'} aria-checked={on} onPress={(e) => { if (!isGhost(e)) onChange(k); }} {...space(() => onChange(k))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, borderWidth: 1.5, borderColor: on ? c.fill : c.edge, backgroundColor: on ? c.okSoft : c.float }}><Text style={{ color: on ? c.brand : c.ink, fontSize: 15, fontWeight: on ? '700' : '500' }} raw={raw}>{l}</Text></Pressable>;
   });
   return scroll
     ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role={multi ? 'group' : 'radiogroup'} aria-label={tr(label)} style={{ marginHorizontal: -16, marginBottom: 12 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>{body}</ScrollView>
@@ -149,7 +157,7 @@ export function Field({ label, hint, error, style, ...p }: TextInputProps & { la
   return (
     <View style={{ marginBottom: 16 }}>
       <Label>{label}</Label>
-      <TextInput aria-label={tr(label)} placeholderTextColor={c.mu} {...p} style={[{ minHeight: 48, borderWidth: 1, borderColor: error ? c.bad : c.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, color: c.ink, backgroundColor: c.soft }, p.multiline && { minHeight: 88, textAlignVertical: 'top' }, style]} />
+      <TextInput aria-label={tr(label)} placeholderTextColor={c.mu} {...p} style={[{ minHeight: 48, borderWidth: 1, borderColor: error ? c.bad : c.line, borderRadius: R.m, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, color: c.ink, backgroundColor: c.card }, p.multiline && { minHeight: 88, textAlignVertical: 'top' }, style]} />
       {error ? <Text role="alert" style={{ color: c.bad, fontSize: 14, marginTop: 4 }}>{error}</Text> : hint ? <M style={{ marginTop: 4 }}>{hint}</M> : null}
     </View>
   );
@@ -180,7 +188,7 @@ export function DateField({ label, value, onChange, min, max, error, focus }: { 
   return (
     <View style={{ marginBottom: 16, flex: 1, minWidth: 140 }}>
       <Label>{label}</Label>
-      <Pressable role="button" aria-label={tx`${label}：${value ?? '尚未選擇'}`} onPress={() => setOpen(true)} style={{ minHeight: 48, borderWidth: 1, borderColor: error ? c.bad : c.line, borderRadius: 16, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.soft }}>
+      <Pressable role="button" aria-label={tx`${label}：${value ?? '尚未選擇'}`} onPress={() => setOpen(true)} style={{ minHeight: 48, borderWidth: 1, borderColor: error ? c.bad : c.line, borderRadius: R.m, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.card }}>
         <CalendarDays size={18} color={c.mu} /><Text style={{ fontSize: 16, color: value ? c.ink : c.mu }}>{value ? shortDate(value) : '選擇日期'}</Text>
       </Pressable>
       {error && <Text role="alert" style={{ color: c.bad, fontSize: 14, marginTop: 4 }}>{error}</Text>}
@@ -221,7 +229,7 @@ export function Sheet({ title, children, onClose }: { title: string; children: R
     <Modal transparent visible animationType={Platform.OS === 'web' ? 'none' : 'slide'} onRequestClose={onClose}><LevelCtx.Provider value={level}>
       <KeyboardAvoidingView behavior={KB} style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable aria-label={tr('關閉')} tabIndex={-1} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(20,23,21,0.45)' }]} />
-        <View role="dialog" aria-label={tr(title)} style={[st.wide, { flexShrink: 1, maxHeight: '90%', backgroundColor: c.card, borderTopLeftRadius: 28, borderTopRightRadius: 28 }]}>
+        <View role="dialog" aria-label={tr(title)} style={[st.wide, { flexShrink: 1, maxHeight: '90%', backgroundColor: c.card, borderTopLeftRadius: R.xl, borderTopRightRadius: R.xl }]}>
           <Row style={{ paddingLeft: 16, paddingRight: 4, paddingTop: 8 }}><H2 style={{ flex: 1 }}>{title}</H2><IconBtn icon={X} label="關閉" onPress={onClose} /></Row>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 20 + ins.bottom }}>{children}</ScrollView>
         </View>
@@ -259,7 +267,7 @@ function DialogHost() {
     {msg && <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, top: Math.max(ins.top, real) + (demo ? 118 : 60), alignItems: 'center' }}><View role="alert" style={{ backgroundColor: msg.tone === 'bad' ? c.badFill : c.ink, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 480 }}><Text style={{ color: c.onFill, fontWeight: '600', fontSize: 15, lineHeight: 22 }}>{msg.m}</Text></View></View>}
     {q && <Modal transparent visible animationType={Platform.OS === 'web' ? 'none' : 'fade'} onRequestClose={() => end(false)}>
       <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(20,23,21,0.45)' }}>
-        <View role="alertdialog" aria-label={tr(q.title)} style={{ backgroundColor: c.card, borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, alignSelf: 'center' }}>
+        <View role="alertdialog" aria-label={tr(q.title)} style={{ backgroundColor: c.card, borderRadius: R.l, padding: 20, width: '100%', maxWidth: 420, alignSelf: 'center' }}>
           <H2>{q.title}</H2>{q.body && <T style={{ marginTop: 8, color: c.mu }}>{q.body}</T>}
           <Gap h={20} /><Row><Btn style={{ flex: 1 }} kind="soft" title={q.no ?? '取消'} onPress={() => end(false)} /><Btn style={{ flex: 1 }} kind={q.bad ? 'danger' : 'main'} title={q.yes} onPress={() => end(true)} /></Row>
         </View>

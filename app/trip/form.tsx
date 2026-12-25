@@ -11,6 +11,7 @@ import { baseOf, full, guessHome } from '@/lib/trek.ts';
 import { FlyLines, NightsRow, RouteLine } from '@/lib/RouteBits';
 import { askPermission } from '@/lib/notify';
 import { PACE } from '@/lib/meta';
+import { daysIn } from '@/lib/parse.ts';
 import { dropPasses } from '@/lib/passes';
 import { RETRIP } from '@/lib/acts.ts';
 import { changed } from '@/lib/merge.ts';
@@ -20,7 +21,7 @@ import { itemsOf } from '@/lib/timeline';
 import { useBusy, useDirty } from '@/lib/useDirty';
 import { useTour } from '@/lib/demo/DemoBar';
 import { useDemo } from '@/lib/demo/state.ts';
-import { Btn, Card, Chips, DateField, Empty, Field, Label, M, Row, Screen, T, twd, useAsk } from '@/lib/ui';
+import { Btn, Card, Chips, DateField, Empty, Field, Label, M, Row, Screen, T, twd, useAsk, useC } from '@/lib/ui';
 
 const num = (s: string) => { const t = s.normalize('NFKC').replace(/[,\s]/g, ''); return /^\d+$/.test(t) ? Number(t) : null; };
 const flip = <X,>(a: X[], x: X) => (a.includes(x) ? a.filter((y) => y !== x) : [...a, x]);
@@ -32,20 +33,22 @@ export default function TripForm() {
   return <Form />;
 }
 function Form() {
-  const p = useLocalSearchParams<{ id?: string; draft?: string; by?: string; said?: string }>(), router = useRouter(), ask = useAsk(), { run, reload, profile } = useStore();
+  const p = useLocalSearchParams<{ id?: string; draft?: string; by?: string; said?: string; /** 從地球加進這趟的一站 */ add?: string }>(), router = useRouter(), ask = useAsk(), { run, reload, profile } = useStore();
   const old = useBundle(p.id), [base] = useState(old?.trip), t = base ?? old?.trip, today = todayStr(); // base:打開表單時的內容,旅伴同時修改也不會混在一起
   const [draft] = useState(() => { try { return p.draft ? cleanDraft(JSON.parse(p.draft), today) : null; } catch { return null; } });
+  // 從「探索」按「加入旅程」:多一站住兩晚,回程跟著延後;還沒存,看過再按儲存
+  const [extra] = useState<Base | null>(() => { try { const x = p.add && t ? JSON.parse(p.add) : null; return x && typeof x.name === 'string' && Number.isFinite(x.lat) && Number.isFinite(x.lng) && stopsOf(t!).length < MAX_STOPS ? { name: x.name, lat: x.lat, lng: x.lng, country: x.country ?? null } : null; } catch { return null; } }), [long] = useState(() => (p.said && !draft?.return_date ? daysIn(p.said) : null));
   // 目的地可以有好幾站。was:原本的站,名字沒改就沿用它的位置
-  const [was] = useState<TripStop[]>(() => (t ? stopsOf(t) : [])), nameOf = (x: Base) => townIn(x.name, x.country), [dests, setDests] = useState<string[]>(() => (t ? was.map(nameOf) : draft?.stops?.length ? draft.stops.map((x) => tr(canon(x.name))) : [tr(canon(draft?.destination ?? ''))]));
-  const [nights, setNights] = useState<number[]>(() => (t ? was.map((x) => x.nights) : draft?.stops?.length ? draft.stops.map((x) => x.nights ?? 2) : [2])), home0 = t ? t.origin ?? null : draft?.origin ? baseOf(canon(draft.origin)) : profile.home ?? guessHome(), [org0] = useState(home0), [org, setOrg] = useState(org0 ? nameOf(org0) : ''), many = dests.length > 1, dest = dests[0];
+  const [was] = useState<TripStop[]>(() => (t ? stopsOf(t) : [])), nameOf = (x: Base) => townIn(x.name, x.country), [dests, setDests] = useState<string[]>(() => (t ? [...was.map(nameOf), ...(extra ? [nameOf(extra)] : [])] : draft?.stops?.length ? draft.stops.map((x) => tr(canon(x.name))) : [tr(canon(draft?.destination ?? ''))]));
+  const [nights, setNights] = useState<number[]>(() => (t ? [...was.map((x) => x.nights || 2), ...(extra ? [2] : [])] : draft?.stops?.length ? draft.stops.map((x) => x.nights ?? 2) : [2])), home0 = t ? t.origin ?? null : draft?.origin ? baseOf(canon(draft.origin)) : profile.home ?? guessHome(), [org0] = useState(home0), [org, setOrg] = useState(org0 ? nameOf(org0) : ''), many = dests.length > 1, dest = dests[0];
   const [title, setTitle] = useState(tr(t?.title ?? ''));
-  const [dep, setDep] = useState(t?.depart_date ?? draft?.depart_date ?? null), [ret, setRet] = useState(t?.return_date ?? draft?.return_date ?? null);
+  const [dep, setDep] = useState(t?.depart_date ?? draft?.depart_date ?? null), [ret, setRet] = useState(t?.return_date && extra ? addDays(t.return_date, 2) : t?.return_date ?? draft?.return_date ?? null);
   const [people, setPeople] = useState(String(t?.travelers ?? (draft ? draft.travelers ?? '' : 2))), [budget, setBudget] = useState(String(t?.budget ?? draft?.budget ?? ''));
   const [mode, setMode] = useState<Mode>(t?.mode ?? 'ai'), [pace, setPace] = useState<Pace>(t?.pace ?? 'normal');
   const [needs, setNeeds] = useState<string[]>(t?.needs ?? draft?.needs ?? []), [styles, setStyles] = useState<string[]>(t?.styles ?? draft?.styles ?? []);
   const [err, setErr] = useState<{ dests?: (string | undefined)[]; ret?: string; people?: string; budget?: string }>({});
-  const [busy, guard] = useBusy();
-  const dirty = useDirty([dests, nights, org, title, dep, ret, people, budget, mode, pace, needs, styles]) || !!draft;
+  const [busy, guard] = useBusy(), c = useC();
+  const dirty = useDirty([dests, nights, org, title, dep, ret, people, budget, mode, pace, needs, styles]) || !!draft || !!extra;
   useEffect(() => setErr({}), [dests, nights, dep, ret, people, budget]);
   if (p.id && !old) return <Screen title="編輯旅程"><T>找不到這趟旅程。</T></Screen>;
   if (old && !canEdit(old)) return <Screen title="編輯旅程"><T>你在這趟旅程只能看，不能修改。</T></Screen>;
@@ -56,7 +59,7 @@ function Form() {
   const n = num(people), money = budget.trim() ? num(budget) : null;
   const setDepart = (d: string | null) => {
     // 改出發日時保留原本天數，不用重選回程
-    if (d && dep && ret) setRet(addDays(d, dayDiff(dep, ret))); else if (!d) setRet(null);
+    if (d && dep && ret) setRet(addDays(d, dayDiff(dep, ret))); else if (d && !ret && long) setRet(addDays(d, long - 1)); else if (!d) setRet(null);
     setDep(d);
   };
   const save = () => guard(async () => {
@@ -68,7 +71,7 @@ function Form() {
     if (!n || n > 50) e.people = '請輸入 1 到 50 的人數';
     if (budget.trim() && (money === null || money > 99999999)) e.budget = '請輸入數字，例如 60000';
     setErr(e); if (Object.keys(e).length) return;
-    const spots = dests.map((x) => find(x, was)), d = spots[0].name, name = same(title.trim(), t?.title), old0 = t ? titleOf(was.map((x) => x.name)) : '', origin = org.trim() ? find(org, [org0]) : null, known = was.find((x) => x.name === d) ?? null;
+    const spots = dests.map((x) => find(x, [...was, extra])), d = spots[0].name, name = same(title.trim(), t?.title), old0 = t ? titleOf(was.map((x) => x.name)) : '', origin = org.trim() ? find(org, [org0]) : null, known = was.find((x) => x.name === d) ?? null;
     const row: NewTrip = { title: name && !(t && name === t.title && [old0, `${t.destination}之旅`].includes(t.title)) ? name : titleOf(spots.map((x) => x.name)), destination: d, depart_date: dep, return_date: dep ? ret : null, travelers: n!, budget: money, mode, pace, needs, styles,
       ...(origin || t?.origin ? { origin } : {}), ...(many ? { stops: spots.map((x, i) => ({ ...x, nights: i === spots.length - 1 ? rest ?? nights[i] : nights[i] })) } : t?.stops ? { stops: null } : {}),
       ...(many ? { lat: spots[0].lat, lng: spots[0].lng, country: spots[0].country } : t && (t.destination !== d || isMulti(t)) ? { lat: known?.lat ?? null, lng: known?.lng ?? null, country: known?.country ?? null } : {}) }; // 換了目的地,地球上標的位置就不適用
@@ -101,17 +104,18 @@ function Form() {
   return (
     <Screen dirty={dirty} title={t ? '編輯旅程' : draft ? '確認一下，對嗎？' : '新增旅程'} footer={<Btn title={t ? '儲存' : '建立旅程'} busy={busy} onPress={save} />}>
       {draft && <Card><T>{p.by === 'ai' ? 'AI 從你的描述整理出這些資訊。' : '系統從你的描述整理出這些資訊（目前未連上 AI）。'}{!draft.destination || !draft.depart_date || !draft.travelers ? '沒提到的部分請補上。' : '有錯可以直接改。'}</T>{p.said ? <M style={{ marginTop: 6 }}>{tx`你說的是：「${p.said}」`}</M> : null}</Card>}
+      {extra && <Card style={{ borderColor: c.fill }}><T>{t?.return_date ? tx`加了${nameOf(extra)}，先排 2 晚，回程延後 2 天。可以調整，確認後按「儲存」。` : tx`加了${nameOf(extra)}，先排 2 晚。可以調整，確認後按「儲存」。`}</T></Card>}
       <Field label="從哪裡出發" value={org} onChangeText={setOrg} placeholder={tr('例：台北')} maxLength={40} hint={profile.home || (t && !org.trim()) ? '你住的城市。第一天從家裡出發，最後一天回到家。' : '你住的城市，會記住給之後的旅程用。第一天從家裡出發，最後一天回到家。'} />
       {dests.map((x, i) => <View key={i}><Field label={many ? tx`第 ${i + 1} 站` : '目的地'} value={x} onChangeText={(v) => setDests(setAt(dests, i, v))} error={err.dests?.[i]} placeholder={tr(i ? '例：首爾' : '例：東京')} maxLength={40} />
         {many && <NightsRow n={i === dests.length - 1 && rest !== null ? Math.max(0, rest) : nights[i]} auto={i === dests.length - 1 && rest !== null} at={i} onChange={(v) => setNights(setAt(nights, i, v))} onUp={i ? () => { setDests(swap(dests, i)); setNights(swap(nights, i)); } : null} onRemove={() => { setDests(dests.filter((_, k) => k !== i)); setNights(nights.filter((_, k) => k !== i)); }} />}</View>)}
       {dests.length < MAX_STOPS && <Btn small kind="soft" title="再加一站" style={{ marginBottom: 16, alignSelf: 'flex-start' }} onPress={() => { setDests([...dests, '']); setNights([...nights, 2]); }} />}
       {(many || org.trim()) && dests.some((x) => x.trim()) ? <RouteLine names={[org.trim(), ...dests.map((x) => x.trim()), org.trim()].filter(Boolean)} /> : null}
-      <FlyLines stops={[org, ...dests, org].filter((x) => x.trim()).map((x) => find(x, [org0, ...was]))} />
+      <FlyLines stops={[org, ...dests, org].filter((x) => x.trim()).map((x) => find(x, [org0, ...was, extra]))} />
       <Row style={{ alignItems: 'flex-start', gap: 12, rowGap: 0, flexWrap: 'wrap' }}>
         <DateField label="出發" value={dep} onChange={setDepart} min={t?.depart_date && t.depart_date < today ? t.depart_date : today} />
         <DateField label="回程" value={ret} onChange={setRet} min={dep ?? today} max={dep ? addDays(dep, MAX_DAYS - 1) : undefined} focus={dep} error={err.ret} />
       </Row>
-      <M style={{ marginTop: -8, marginBottom: 16 }}>{dep && ret ? tx`共 ${dayDiff(dep, ret) + 1} 天 ${dayDiff(dep, ret)} 夜` : '還沒決定日期可以先留空。'}</M>
+      <M style={{ marginTop: -8, marginBottom: 16 }}>{dep && ret ? tx`共 ${dayDiff(dep, ret) + 1} 天 ${dayDiff(dep, ret)} 夜` : long && !dep ? tx`你說了 ${long} 天。選好出發日，回程會自動帶出來。` : '還沒決定日期可以先留空。'}</M>
       <Field label="人數" value={people} onChangeText={setPeople} error={err.people} keyboardType="number-pad" inputMode="numeric" />
       <Field label="全團總預算（新台幣，選填）" value={budget} onChangeText={setBudget} error={err.budget} keyboardType="number-pad" inputMode="numeric" placeholder={tr('例：60000')} hint={money && n ? tx`每人約 ${twd(money / n)}` : undefined} />
       <Label>怎麼安排</Label>

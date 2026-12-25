@@ -23,13 +23,15 @@ import { readAsked, setMorning } from '@/lib/today.ts';
 import { supabase } from '@/lib/supabase';
 import { when } from '@/lib/BookingCard';
 import { useLang } from '@/lib/Txt';
-import { B, Btn, Card, Chips, Field, Gap, H1, H2, IconBtn, LinkBtn, M, Row, Screen, T, useAsk, useC, useToast } from '@/lib/ui';
+import { B, Btn, Card, Chips, Field, Gap, H1, H2, IconBtn, LinkBtn, M, Row, Screen, Sheet, T, useAsk, useC, useToast } from '@/lib/ui';
+import { CREDITS } from '@/data/cityPhotos.ts';
+import { RIDES } from '@/data/ridePhotos.ts';
 
 export default function Me() {
   const router = useRouter(), tour = useTour(), { lang, setLang } = useLang(), c = useC(), ins = useSafeAreaInsets(), ask = useAsk(), toast = useToast(), { profile, run, reload, bundles } = useStore();
   const [name, setName] = useState(profile.display_name), town = profile.home ? townIn(profile.home.name, profile.home.country) : '', [home, setHome] = useState(town);
   useEffect(() => setHome(town), [town]);
-  const [habit, setHabit] = useState('');
+  const [habit, setHabit] = useState(''), [pics, setPics] = useState(false);
   const [morning, setDawn] = useState(true), [perm, setPerm] = useState(true), [aiOn, setAiOn] = useState(false), privacy = process.env.EXPO_PUBLIC_PRIVACY_URL;
   useEffect(() => { readAsked().then((v) => setDawn(v !== 'off')); hasPermission().then(setPerm).catch(() => {}); getConsent().then((v) => setAiOn(v === 'yes')); }, [profile.notify]);
   useEffect(() => setName(profile.display_name), [profile.display_name]);
@@ -71,7 +73,9 @@ export default function Me() {
         {supabase && <><Btn kind="soft" title="登出" onPress={() => supabase!.auth.signOut({ scope: 'local' })} /><Gap h={8} /></>}
         <Btn kind="bad" title={repo.kind === 'cloud' ? '刪除帳號' : '清除所有資料'} onPress={wipe} />
       </Card>
+      <Btn small kind="text" title="照片來源與授權" onPress={() => setPics(true)} />
       <M style={{ textAlign: 'center' }}>TravelOS 1.0.0</M>
+      {pics && <Sheet title="照片來源與授權" onClose={() => setPics(false)}><M style={{ marginBottom: 8 }}>目的地和交通工具的照片來自維基共享資源，畫面上有縮小和裁切。地球的衛星影像來自 NASA Blue Marble，調過亮度與顏色。</M><M style={{ marginBottom: 8 }}>地球放大後的海岸線與國界是 © OpenStreetMap 貢獻者的資料（ODbL），簡化過，僅供參考，不代表任何立場。</M><LinkBtn small kind="text" title="授權條款" url="https://www.openstreetmap.org/copyright" style={{ paddingLeft: 0, alignSelf: 'flex-start' }} />{[...Object.entries(CREDITS), ...Object.values(RIDES).map((x) => [x.name, x] as const)].map(([zh, x]) => <View key={zh} style={{ borderTopWidth: 1, borderColor: c.line, paddingVertical: 8 }}><B>{zh}</B><M>{`${x.by} · ${x.license}`}</M><Row style={{ flexWrap: 'wrap' }}><LinkBtn small kind="text" title="看原圖" url={x.page} style={{ paddingLeft: 0 }} />{x.licenseUrl ? <LinkBtn small kind="text" title="授權條款" url={x.licenseUrl.replace(/^http:/, 'https:')} /> : null}</Row></View>)}</Sheet>}
     </Screen>
   );
 }

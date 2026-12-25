@@ -43,9 +43,9 @@ export const KIND: Record<ItemKind, { name: string; icon: IconT; color: string; 
   free: { name: '自由活動', icon: Coffee, color: '#C2CBC2', hint: '留白與休息' },
   memo: { name: '備忘', icon: Note, color: '#E5D9AC', hint: '不佔時間的提醒' },
 };
-const BY: Record<Mode3, IconT> = { walk: Walk, metro: Train, train: Train, bus: Bus, taxi: Car, drive: Car, bike: Bike, ferry: Ship, plane: Plane };
+export const MODE_ICON: Record<Mode3, IconT> = { walk: Walk, metro: Train, train: Train, bus: Bus, taxi: Car, drive: Car, bike: Bike, ferry: Ship, plane: Plane };
 /** 積木的圖示:交通依乘坐工具換圖 */
-export const iconOf = (i: { kind: ItemKind; data?: ItemData | null }): IconT => (i.kind === 'transport' && i.data?.mode ? BY[i.data.mode] : KIND[i.kind].icon);
+export const iconOf = (i: { kind: ItemKind; data?: ItemData | null }): IconT => (i.kind === 'transport' && i.data?.mode ? MODE_ICON[i.data.mode] : KIND[i.kind].icon);
 export const KINDS = Object.keys(KIND) as ItemKind[];
 /** 積木上的文字一律用深色,每種底色對比都在 7 以上 */
 export const BLOCK_INK = '#141715';

@@ -1,0 +1,1 @@
+(globalThis.__shapes??={})["2_19_19"]={"-6,-5":"#BR _qAorPOKLEWOSH}@~@g@Nc@f@Hb@h@_@lATB[j@a@Eu@","-3,-2":"#SH mgAoaGu@g@G}@k@s@o@BWS_Bf@i@z@}@Jk@lAoAl@Z`@`@KHp@`Bf@PXj@MdDt@rAaASg@","-2,-4":"#SH gmOksN{AgB[sAaE}Bg@w@gBj@iAOW`@@~@cAt@Vd@Qx@z@HXr@z@LHf@n@GBX~AQHZ`CfAn@kA"};

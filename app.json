@@ -6,7 +6,7 @@
     "scheme": "travelos",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#ECEEEC",
+    "backgroundColor": "#F1F3F0",
     "icon": "./assets/icon.png",
     "ios": {
       "bundleIdentifier": "com.yourname.travelos",
@@ -22,7 +22,7 @@
       "package": "com.yourname.travelos",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#ECEEEC"
+        "backgroundColor": "#F1F3F0"
       },
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM"

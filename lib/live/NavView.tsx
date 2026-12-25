@@ -24,12 +24,15 @@ import { nowLocal } from '@core/dates.ts';
 import type { PlaceInfo, Route, RouteStep } from '@core/travel.ts';
 import type { Mode3, Trip } from '@core/types.ts';
 import { placesOf, findCity } from '@/data/places.ts';
-import { MODE } from '../flow.ts';
+import { hasPos, MODE } from '../flow.ts';
+import { countryAt } from '../globe.ts';
 import type { LL } from '../globe.ts';
 import { span, type Stop } from '../journey.ts';
 import { plusMin } from '../legs.ts';
 import { mapGo } from '../links';
-import { tongueOf } from '../locale.ts';
+import { countryOf, tongueOf } from '../locale.ts';
+import { RideThumb } from '../components/RideShot';
+import { rideOf } from '../../data/ridePhotos.ts';
 import { far, heading, meters, pathFrom, pointAt, progress, straightRoute, type Progress } from '../nav.ts';
 import { B, Btn, IconBtn, LinkBtn, M, T, useC, useToast, type IconT } from '../ui';
 import { getPlace, getRoute } from './api';
@@ -47,7 +50,7 @@ const Tools = ({ slide, children }: { slide: boolean; children: ReactNode }) => 
 
 type Props = { trip: Trip; to: Stop | null; from: Stop | null; mode: Mode3; line?: string | null; demo?: boolean; /** 路線一好就模擬行進(示範旅途) */ play?: boolean; onArrive?: (() => void) | null; /** 最下面一排(上一步、完成);沒有就自己留安全距離 */ bar?: (arrived: boolean) => ReactNode; onTap?: () => void };
 export function NavView({ trip, to, from, mode: mode0, line: chosen, demo = false, play, onArrive, bar, onTap }: Props) {
-  const c = useC(), toast = useToast(), ins = useSafeAreaInsets(), tall = useWindowDimensions().height, short = tall < 700, tiny = tall < 600, town = trip.destination, city = to?.away ? '' : town, [mode, setMode] = useState(mode0), [route, setRoute] = useState<Route | null>(null), [why, setWhy] = useState<string | null>(null), [busy, setBusy] = useState(false), [arrived, setArrived] = useState(false);
+  const land = useMemo(() => (to && hasPos(to) ? countryAt(to.lat, to.lng)?.a : null) ?? countryOf(trip), [to?.lat, to?.lng, trip]), c = useC(), toast = useToast(), ins = useSafeAreaInsets(), tall = useWindowDimensions().height, short = tall < 700, tiny = tall < 600, town = trip.destination, city = to?.away ? '' : town, [mode, setMode] = useState(mode0), [route, setRoute] = useState<Route | null>(null), [why, setWhy] = useState<string | null>(null), [busy, setBusy] = useState(false), [arrived, setArrived] = useState(false);
   const [me, setMe] = useState<Fix | null>(null), [on, setOn] = useState<'off' | 'gps' | 'sim'>('off'), [follow, setFollow] = useState(true), [voice, setVoice] = useState(false), [open, setOpen] = useState(false), [driver, setDriver] = useState(false), [info, setInfo] = useState<PlaceInfo | null>(null), [low, setLow] = useState(190);
   const path = useMemo(() => (route ? pathFrom(route) : null), [route]), prog = useRef<Progress | null>(null), seq = useRef(0), last = useRef(0), astray = useRef(0), alive = useRef(true), stopGps = useRef<(() => void) | null>(null), turn = useRef(0), again = useRef({ n: 0, at: Infinity }), timer = useRef<ReturnType<typeof setInterval>>(undefined), tongue = tongueOf(trip);
   useHold(on !== 'off');
@@ -103,6 +106,7 @@ export function NavView({ trip, to, from, mode: mode0, line: chosen, demo = fals
     {!follow && on !== 'off' && <Pressable role="button" aria-label={tr('跟著我')} onPress={() => setFollow(true)} style={{ position: 'absolute', right: 14, bottom: low + 14, width: 54, height: 54, borderRadius: 27, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' }}><Locate size={24} color={c.brand} /></Pressable>}
     <View onLayout={(e) => setLow(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 14 }}>
       <View style={{ paddingHorizontal: 18, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+        {!short && rideOf(mode, land) && <View style={{ alignSelf: 'center' }}><RideThumb mode={mode} country={land} w={92} h={68} radius={16} /></View>}
         <View style={{ flex: 1 }}>{!(tiny && route && !arrived) && <M style={{ fontSize: 15 }}>{arrived ? '已經抵達' : busy && !route ? '正在找路線…' : route ? rough ? tx`估計 ${eta} 左右到` : tx`預計 ${eta} 到` : '前往'}</M>}{route && !arrived ? <Big size={tiny ? 26 : 32}>{`${rough ? tr('約 ') : ''}${span(Math.max(1, Math.round(secs / 60)))}`}</Big> : <Big size={22}>{to.name}</Big>}<M lines={1}>{route && !arrived ? tx`${tiny ? tx`${eta} 左右到，` : ''}${far(left)}，${to.name}` : to.address ?? ''}</M></View>
         {(more || short) && <Btn small kind="soft" icon={Chev} title={open ? '收起' : more ? '步驟' : '換交通'} onPress={() => setOpen(!open)} />}
       </View>

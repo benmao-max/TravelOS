@@ -64,7 +64,7 @@ export default function Chat() {
         {lastAi && <M style={{ marginTop: 8 }}>AI 可能出錯，價格、班次與營業時間請以官方資訊為準。</M>}
       </ScrollView>
       <View style={{ backgroundColor: c.bg, paddingBottom: Math.max(ins.bottom, 10), paddingTop: 10 }}><Row style={[st.wide, { paddingHorizontal: 16, alignItems: 'flex-end' }]}>
-        <TextInput aria-label={tr('輸入訊息')} value={text} onChangeText={setText} multiline maxLength={1000} placeholder={tr('想問什麼？')} placeholderTextColor={c.mu} style={{ flex: 1, minHeight: 48, maxHeight: 130, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.soft, color: c.ink, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 }} />
+        <TextInput aria-label={tr('輸入訊息')} value={text} onChangeText={setText} multiline maxLength={1000} placeholder={tr('想問什麼？')} placeholderTextColor={c.mu} style={{ flex: 1, minHeight: 48, maxHeight: 130, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.float, color: c.ink, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 }} />
         <Pressable role="button" aria-label={tr('送出')} disabled={busy || !text.trim()} aria-disabled={busy || !text.trim()} onPress={() => send(text)} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: c.fill, alignItems: 'center', justifyContent: 'center', opacity: busy || !text.trim() ? 0.45 : 1 }}><Send size={20} color={c.onFill} /></Pressable>
       </Row></View>
     </KeyboardAvoidingView>

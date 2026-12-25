@@ -37,6 +37,8 @@ function table() {
 export function townIn(zh: string, a: string | null | undefined): string {
   if (now === 'zh' || !a) return tr(zh); const i = ((CITY as Record<string, string>)[a] ?? '').split(';').findIndex((t) => t.startsWith(`${zh},`)); return (i >= 0 && third(N.towns[a]?.split(';')[i], now)) || tr(zh);
 }
+/** 英文地名,查圖片用;沒有就 null */
+export const enTown = (zh: string): string | null => { const s = table().get(zh)?.split(',')[0]; return s || null; };
 export const landName = (a: string, zh: string) => (now === 'zh' ? zh : third(N.lands[a], now) ?? zh);
 export const airName = (iata: string | null | undefined, zh: string) => (now === 'zh' || !iata ? zh : third(N.air[iata], now) ?? tr(zh));
 /** 使用者用英、日、韓文打的地名 → 內部統一用的中文名;不認得就照原樣 */

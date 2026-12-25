@@ -50,8 +50,8 @@ export function Face({ p, i, size = 40, ring }: { p: Person; i: number; size?: n
 /** 右上角的旅伴頭像。綠圈代表現在也開著這趟旅程 */
 export function Faces({ b, onPress }: { b: Bundle; onPress: () => void }) {
   const c = useC(), l = useLive(b.trip.id)?.people ?? null, total = (b.share?.others ?? 0) + 1, order = l ? [...l].map((p, i) => ({ p, i })).sort((x, y) => Number(x.p.me) - Number(y.p.me) || Number(here(y.p)) - Number(here(x.p))).slice(0, 3) : [], on = l?.filter((p) => !p.me && here(p)).length ?? 0;
-  return <Pressable role="button" aria-label={on ? tx`旅伴，共 ${total} 人，${on} 位旅伴在線上` : tx`旅伴，共 ${total} 人`} onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 5, backgroundColor: c.soft, opacity: pressed ? 0.6 : 1 })}>
-    {order.length ? order.map(({ p, i }, k) => <View key={p.id} style={{ marginLeft: k ? -10 : 0, zIndex: 9 - k }}><Face p={p} i={i} size={34} ring={here(p) && !p.me ? c.fill : c.soft} /></View>) : null}
+  return <Pressable role="button" aria-label={on ? tx`旅伴，共 ${total} 人，${on} 位旅伴在線上` : tx`旅伴，共 ${total} 人`} onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 5, backgroundColor: c.float, opacity: pressed ? 0.6 : 1 })}>
+    {order.length ? order.map(({ p, i }, k) => <View key={p.id} style={{ marginLeft: k ? -10 : 0, zIndex: 9 - k }}><Face p={p} i={i} size={34} ring={here(p) && !p.me ? c.fill : c.float} /></View>) : null}
     {(!order.length || total > order.length) && <Text raw style={{ color: c.ink, fontSize: 14, fontWeight: '700', paddingHorizontal: 6 }}>{order.length ? `+${total - order.length}` : String(total)}</Text>}
   </Pressable>;
 }

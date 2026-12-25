@@ -1,11 +1,10 @@
 // 旅程相關的共用區塊：一句話開始、封面卡、下一步卡、自行安排清單、今天卡
-import { isMulti, stopDays, stopsOf, tripOn, wayLine } from '@core/route.ts';
-import { RouteLine } from './RouteBits';
+import { isMulti, stopsOf, tripOn, wayLine } from '@core/route.ts';
 import { treksOf } from './trek.ts';
 import { Text } from './Txt';
 import { tr, tx } from './i18n.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useIsFocused, useRouter } from 'expo-router';
 import { addDays, daysUntil, nowLocal, shortDate, tripDays } from '@core/dates.ts';
 import { canEdit, type Bundle } from '@core/types.ts';
@@ -24,10 +23,9 @@ import { nextUp } from './timeline';
 import { setDone } from './canvasOps';
 import { repo } from './repo';
 import { useStore } from './store';
-import { Stat } from './Overview';
-import { Scene } from './Scene';
+import { Photo } from './components/Photo';
 import { supabase } from './supabase';
-import { B, Bar, Btn, Card, Gap, H1, H2, LinkBtn, M, Row, Sheet, space, T, Tag, useC, useToast } from './ui';
+import { B, Bar, Btn, Card, Gap, H1, H2, LinkBtn, M, R, Row, Sheet, space, T, Tag, useC, useToast } from './ui';
 
 export function dateLine(b: Bundle) {
   const { depart_date: a, return_date: z } = b.trip, n = tripDays(b.trip);
@@ -39,9 +37,9 @@ export function countdown(b: Bundle) {
 }
 
 /** GPT 版首頁的核心：一句話開始規劃 */
-export function AskBox({ bare, onGo, onReady }: { bare?: boolean; onGo?: () => void; onReady?: (p: Record<string, string>) => void } = {}) {
+export function AskBox({ bare, start = '', onGo, onReady }: { bare?: boolean; /** 先填好的句子(從範例點進來) */ start?: string; onGo?: () => void; onReady?: (p: Record<string, string>) => void } = {}) {
   const c = useC(), router = useRouter(), toast = useToast(), ok = useAiConsent();
-  const [text, setText] = useState(''), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(start), [busy, setBusy] = useState(false);
   const focused = useIsFocused(), here = useRef(focused), [ready, setReady] = useState<Record<string, string> | null>(null);
   here.current = focused; const shown = useRef(true); useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const open = (params: Record<string, string>) => { setReady(null); setText(''); onGo?.(); router.push({ pathname: '/trip/form', params }); };
@@ -60,8 +58,8 @@ export function AskBox({ bare, onGo, onReady }: { bare?: boolean; onGo?: () => v
     <Box bare={bare}>
       {!bare && <Row><Sparkles size={20} color={c.accent} /><H2>AI 旅遊助理</H2></Row>}
       <TextInput aria-label={tr('描述你想要的旅程')} multiline value={text} onChangeText={setText} maxLength={1000} placeholder={tr('想去哪裡？例如：3 月 10 號到 14 號去東京，2 個人，預算六萬，想吃美食')} placeholderTextColor={c.mu}
-        style={{ minHeight: 92, marginTop: 12, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.soft, color: c.ink, padding: 14, fontSize: 16, lineHeight: 24, textAlignVertical: 'top' }} />
-      <Gap /><Btn kind="accent" title={busy ? '正在理解你的需求' : '開始規劃'} busy={busy} onPress={go} />
+        style={{ minHeight: 92, marginTop: 12, borderRadius: R.m, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, color: c.ink, padding: 14, fontSize: 16, lineHeight: 24, textAlignVertical: 'top' }} />
+      <Gap /><Btn title={busy ? '正在理解你的需求' : '開始規劃'} busy={busy} onPress={go} />
       {ready && <><Gap h={8} /><Btn kind="soft" title="查看整理好的旅程" onPress={() => open(ready)} /></>}
       <Gap h={4} /><Btn kind="text" small title="自己填寫表單" onPress={() => { onGo?.(); router.push('/trip/form'); }} />
     </Box>
@@ -70,18 +68,13 @@ export function AskBox({ bare, onGo, onReady }: { bare?: boolean; onGo?: () => v
 
 const Box = ({ bare, children }: { bare?: boolean; children: ReactNode }) => (bare ? <View>{children}</View> : <Card>{children}</Card>);
 
-export function TripCover({ b, big }: { b: Bundle; big?: boolean }) {
+export function TripCover({ b }: { b: Bundle }) {
   const c = useC(), router = useRouter();
-  const inner = <>
-    <View><Scene dest={b.trip.destination} height={big ? 170 : 120} />{!big && <View style={{ position: 'absolute', right: 12, top: 12, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}><Open size={19} color={c.ink} /></View>}</View>
-    <View style={{ padding: 16 }}>
-      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>{big ? <H1 style={{ flex: 1 }}>{b.trip.title}</H1> : <H2 style={{ flex: 1 }}>{b.trip.title}</H2>}<Tag text={countdown(b)} tone={daysUntil(b.trip.return_date ?? b.trip.depart_date)! < 0 ? 'soft' : 'accent'} /></Row>
-      <M style={{ marginTop: 2, fontSize: 15 }}>{big && b.trip.origin ? tx`${dateLine(b)} · ${b.trip.travelers} 人` : tx`${wayLine(b.trip).map((x) => tr(x)).join(' → ')} · ${dateLine(b)} · ${b.trip.travelers} 人`}</M>
-      {big && b.trip.origin && <RouteLine style={{ marginTop: 10, marginBottom: 0 }} names={[b.trip.origin.name, ...wayLine(b.trip), b.trip.origin.name]} />}
-      {big && <Row style={{ marginTop: 14, gap: 8 }}><Stat n={tripDays(b.trip) ?? (stopDays(b.trip) || '–')} name="天數" /><Stat n={b.items.filter((i) => i.kind === 'place' || i.kind === 'meal').length} name="景點與餐廳" /><Stat n={b.bookings.filter((x) => !x.status.startsWith('cancel')).length} name="訂單" /></Row>}
-    </View>
-  </>;
-  return <Card label={tx`開啟${b.trip.title}`} style={{ padding: 0, overflow: 'hidden' }} onPress={big ? undefined : () => router.push(`/trip/${b.trip.id}`)}>{inner}</Card>;
+  return <Card label={tx`開啟${b.trip.title}`} style={{ padding: 0, overflow: 'hidden' }} onPress={() => router.push(`/trip/${b.trip.id}`)}>
+    <View><Photo dest={b.trip.destination} height={128} /><View style={{ position: 'absolute', right: 12, bottom: 12, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}><Open size={19} color={c.ink} /></View></View>
+    <View style={{ padding: 16 }}><Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}><H2 style={{ flex: 1 }}>{b.trip.title}</H2><Tag text={countdown(b)} tone={daysUntil(b.trip.return_date ?? b.trip.depart_date)! < 0 ? 'soft' : 'tint'} /></Row>
+      <M style={{ marginTop: 2, fontSize: 15 }}>{tx`${wayLine(b.trip).map((x) => tr(x)).join(' → ')} · ${dateLine(b)} · ${b.trip.travelers} 人`}</M></View>
+  </Card>;
 }
 
 const CAT = { flight: 'flight', hotel: 'hotel', train: 'train', restaurant: 'restaurant', ticket: 'ticket' } as const;
@@ -109,14 +102,14 @@ export function GuideCard({ b }: { b: Bundle }) {
       <H1 style={{ fontSize: 22, lineHeight: 30 }}>{step?.title ?? '可以先放心了'}</H1>
       <T style={{ marginTop: 4, marginBottom: 14 }}>{tip?.k === key ? tip.t : step?.why ?? (g.upcoming ? tx`出發前 ${g.upcoming.from} 天左右，會提醒你「${g.upcoming.title}」。` : '準備事項都完成，期待出發。')}</T>
       <View style={{ gap: 8 }}>
-        {step?.kind === 'dates' && <Btn kind="accent" title="設定日期" onPress={() => router.push({ pathname: '/trip/form', params: { id: b.trip.id } })} />}
-        {step?.kind === 'plan' && <><Btn kind="accent" title="幫我排行程" onPress={() => router.push({ pathname: '/trip/plan', params: { id: b.trip.id } })} /><Btn kind="soft" title="自己用積木排" onPress={() => router.push({ pathname: '/trip/canvas', params: { id: b.trip.id } })} /></>}
+        {step?.kind === 'dates' && <Btn title="設定日期" onPress={() => router.push({ pathname: '/trip/form', params: { id: b.trip.id } })} />}
+        {step?.kind === 'plan' && <><Btn title="幫我排行程" onPress={() => router.push({ pathname: '/trip/plan', params: { id: b.trip.id } })} /><Btn kind="soft" title="自己用積木排" onPress={() => router.push({ pathname: '/trip/canvas', params: { id: b.trip.id } })} /></>}
         {step?.kind === 'booking' && link && <>
-          <LinkBtn kind="accent" title={tx`前往 ${link.name}`} url={link.url} />
+          <LinkBtn kind="main" title={tx`前往 ${link.name}`} url={link.url} />
           <Btn kind="soft" title="我訂好了，記錄訂單" onPress={() => router.push({ pathname: '/booking/form', params: { trip: b.trip.id, type: step.btype } })} />
           <Btn kind="text" small title="這次不需要" onPress={() => run(() => repo.setTask(b.trip.id, step.id, true), tx`已略過「${step.title}」`)} />
         </>}
-        {step?.kind === 'confirm' && <Btn kind="accent" icon={Check} title="我完成了" onPress={() => run(() => repo.setTask(b.trip.id, step.id, true), tx`完成「${step.title}」`)} />}
+        {step?.kind === 'confirm' && <Btn icon={Check} title="我完成了" onPress={() => run(() => repo.setTask(b.trip.id, step.id, true), tx`完成「${step.title}」`)} />}
         {ai && tip?.k !== key && <Btn kind="text" small busy={busy} title="請 AI 針對我的行程說明" onPress={more} />}
       </View>
     </Card>
@@ -137,7 +130,7 @@ export function TodayCard({ b }: { b: Bundle }) {
       {e?.kind === 'item' && e.item.note && <T style={{ marginTop: 4 }}>{e.item.note}</T>}
       {e?.kind === 'booking' && e.booking.location && <T style={{ marginTop: 4 }}>{tx`地點：${e.booking.location}`}</T>}
       <Gap /><View style={{ gap: 8 }}>
-        {where && <LinkBtn kind="accent" icon={Nav} title="用 Google 地圖查怎麼去" url={where} />}
+        {where && <LinkBtn kind="tint" icon={Nav} title="用 Google 地圖查怎麼去" url={where} />}
         {canEdit(b) && e?.kind === 'item' && <Btn kind="soft" icon={Check} title="已完成這一站" onPress={() => run(() => setDone(b.trip.id, e.item, true))} />}
         <Btn title="打開旅行模式" onPress={() => router.push({ pathname: '/trip/live', params: { id: b.trip.id } })} />
         <Btn kind="text" small title="問 AI 今天怎麼調整" onPress={() => router.push({ pathname: '/trip/chat', params: { id: b.trip.id } })} />
@@ -146,6 +139,15 @@ export function TodayCard({ b }: { b: Bundle }) {
   );
 }
 
+/** 準備的時間軸:左右滑,什麼時候該做什麼。確認類的點一下就打勾,其他的帶去該去的地方 */
+export function PrepLine({ b }: { b: Bundle }) {
+  const c = useC(), router = useRouter(), { run } = useStore(), id = b.trip.id, left = daysUntil(b.trip.depart_date), list = [...buildMissions(b)].sort((x, y) => Number(x.done) - Number(y.done) || y.from - x.from);
+  if (!list.length || guideOf(b).phase !== 'before') return null;
+  const tap = (m: Mission) => { if (m.kind === 'confirm') run(() => repo.setTask(id, m.id, !m.done)); else if (m.kind === 'dates') router.push({ pathname: '/trip/form', params: { id } }); else if (m.kind === 'plan') router.push({ pathname: '/trip/canvas', params: { id } }); else if (m.done) router.push({ pathname: '/trip/[id]', params: { id, tab: 'orders' } }); else router.push({ pathname: '/booking/form', params: { trip: id, type: m.btype } }); };
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} role="group" aria-label={tr('準備時間軸')} style={{ marginHorizontal: -16, marginBottom: 14 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>{list.map((m) => { const late = !m.done && left !== null && m.from !== 999 && left <= m.from; return <Pressable key={m.id} role={m.kind === 'confirm' ? 'checkbox' : 'button'} aria-checked={m.kind === 'confirm' ? m.done : undefined} aria-label={tr(m.title)} onPress={() => tap(m)} style={({ pressed }) => ({ width: 164, minHeight: 84, borderRadius: R.l, borderWidth: 1, borderColor: c.edge, backgroundColor: c.card, padding: 14, gap: 4, opacity: pressed ? 0.6 : 1 })}>
+    <Row style={{ gap: 6 }}>{m.done ? <CircleCheck size={17} color={c.ok} /> : <CircleI size={17} color={late ? c.warn : c.mu} />}<Text style={{ color: late ? c.warn : c.mu, fontSize: 13, lineHeight: 18, fontWeight: '600' }}>{m.done ? '完成' : late ? '現在就做' : m.from === 999 ? '越早越好' : tx`出發前 ${m.from} 天`}</Text></Row>
+    <Text numberOfLines={2} style={{ color: m.done ? c.mu : c.ink, fontSize: 15, lineHeight: 21, fontWeight: '600', textDecorationLine: m.done ? 'line-through' : 'none' }}>{m.title}</Text></Pressable>; })}</ScrollView>;
+}
 /** 自行安排模式：全部攤開，順序自己決定 */
 export function SelfList({ b }: { b: Bundle }) {
   const c = useC(), router = useRouter(), { run } = useStore();

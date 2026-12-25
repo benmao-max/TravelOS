@@ -57,21 +57,18 @@ const LIST: [city: string, landmark: string, parts: Part[]][] = [
 ];
 
 export type Mark = LL & { name: string; a: string; /** 地標叫什麼 */ sight: string; parts: Part[]; /** 整個輪廓,描邊用 */ all: string; /** 地球半徑至少要這麼大(像素)才放得下 */ from: number };
-const NEAR = 900, ROOM = 31; // 相距不到 900 公里的,看整顆地球時只放前面那個;放大到隔得開 31 像素時,另一個才出現
+const ROOM = 46; // 兩個標記要隔得開 46 像素,才會一起出現;不夠就只放前面那個,放大後另一個才出現
 let list: Mark[] | null = null;
 export function marks(): Mark[] {
   if (list) return list; const out: Mark[] = [];
   for (const [name, sight, parts] of LIST) {
     const t = towns().filter((x) => x.name === name).sort((x, y) => x.r - y.r)[0]; if (!t) continue; let from = 0;
-    for (const m of out) { const d = km(m, t); if (d < NEAR) from = Math.max(from, 300, (ROOM * 6371) / Math.max(1, d)); }
+    for (const m of out) from = Math.max(from, (ROOM * 6371) / Math.max(1, km(m, t)));
     out.push({ lat: t.lat, lng: t.lng, a: t.a, name, sight, parts, all: parts.map(([d]) => d).join(''), from });
   }
   return (list = out);
 }
 export const markOf = (name: string, a: string | null) => marks().find((m) => m.name === name && m.a === a) ?? null;
-/** 地標畫多大:地球越大越大,但不會大到蓋住地圖 */
-export const markSize = (k: number) => Math.max(0.55, Math.min(1.1, k / 235));
-
 export type Seen = { m: Mark; x: number; y: number; /** 0 到 1:靠近地球邊緣就淡掉 */ a: number };
 /** 這個視角看得到哪些地標,由遠到近(下面的蓋在上面的前面) */
 export function seen(v: View, w: number, h: number): Seen[] {
@@ -81,7 +78,7 @@ export function seen(v: View, w: number, h: number): Seen[] {
 }
 /** 手指點到哪個地標 */
 export function hitMark(v: View, w: number, h: number, x: number, y: number): Mark | null {
-  const s = markSize(v.k); let best: Mark | null = null, bd = Infinity;
-  for (const q of seen(v, w, h)) { if (q.a < 0.4 || Math.abs(x - q.x) > Math.max(16, 15 * s) || y > q.y + 14 || y < q.y - 42 * s - 4) continue; const d = Math.hypot(x - q.x, y - (q.y - 18 * s)); if (d < bd) { bd = d; best = q.m; } }
+  let best: Mark | null = null, bd = Infinity;
+  for (const q of seen(v, w, h)) { if (q.a < 0.4 || Math.abs(x - q.x) > 24 || y > q.y + 20 || y < q.y - 48) continue; const d = Math.hypot(x - q.x, y - (q.y - 25)); if (d < bd) { bd = d; best = q.m; } }
   return best;
 }
